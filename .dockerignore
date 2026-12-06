@@ -1,0 +1,6 @@
+frontend-react/node_modules
+__pycache__
+*.pyc
+.git
+idps/idps.db*
+idps/pcaps

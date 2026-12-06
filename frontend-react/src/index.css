@@ -1,0 +1,410 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    background-color: #04070f;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 15% -10%, rgba(99, 102, 241, 0.16), transparent 60%),
+      radial-gradient(ellipse 65% 45% at 85% 0%, rgba(6, 182, 212, 0.12), transparent 55%),
+      radial-gradient(ellipse 60% 45% at 50% 105%, rgba(16, 185, 129, 0.08), transparent 60%);
+    background-attachment: fixed;
+    color: #f1f5f9;
+  }
+
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: rgba(15, 23, 42, 0.45);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.45);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.7);
+  }
+}
+
+@keyframes dashFlow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.topo-flow-line {
+  stroke-dasharray: 7 7;
+  animation: dashFlow 1.2s linear infinite;
+}
+
+@layer components {
+  .soc-card {
+    @apply rounded-2xl border border-slate-800/80 bg-slate-900/65 backdrop-blur-xl shadow-xl shadow-black/30;
+  }
+
+  .soc-input {
+    @apply w-full rounded-xl border border-slate-700/80 bg-slate-950/75 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 transition focus:border-indigo-500/80 focus:outline-none focus:ring-2 focus:ring-indigo-500/25;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold tracking-wide transition-all duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-sm {
+    @apply rounded-lg px-2.5 py-1.5 text-[11px];
+  }
+
+  .btn-primary {
+    background: linear-gradient(135deg, #6366f1 0%, #3b82f6 55%, #06b6d4 100%);
+    @apply border-indigo-400/50 text-white shadow-lg shadow-indigo-500/25 hover:brightness-110;
+  }
+
+  .btn-danger {
+    background: linear-gradient(135deg, #e11d48 0%, #f43f5e 100%);
+    @apply border-rose-400/50 text-white shadow-lg shadow-rose-500/25 hover:brightness-110;
+  }
+
+  .btn-success {
+    background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+    @apply border-emerald-400/50 text-white shadow-lg shadow-emerald-500/25 hover:brightness-110;
+  }
+
+  .btn-warning {
+    background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+    @apply border-amber-400/50 text-white shadow-lg shadow-amber-500/25 hover:brightness-110;
+  }
+
+  .btn-info {
+    background: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%);
+    @apply border-sky-400/50 text-white shadow-lg shadow-sky-500/25 hover:brightness-110;
+  }
+
+  .btn-secondary {
+    @apply border-slate-700/80 bg-slate-800/80 text-slate-200 hover:border-slate-500/80 hover:bg-slate-700/80;
+  }
+
+  .chat-bubble-own {
+    background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%);
+    @apply border-indigo-400/50 text-white shadow-md shadow-indigo-950/35;
+  }
+
+  .chat-bubble-other {
+    @apply border-slate-800 bg-slate-900/85 text-slate-200 shadow-sm;
+  }
+}
+
+/* Smooth theme transitions */
+body,
+aside,
+header#status-banner,
+.soc-card,
+.soc-input,
+.btn {
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.15s ease, box-shadow 0.2s ease;
+}
+
+/* Light Mode Design System */
+html[data-theme="light"] body {
+  background-color: #f4f7fb;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(99, 102, 241, 0.09), transparent 60%),
+    radial-gradient(ellipse 65% 45% at 85% 0%, rgba(6, 182, 212, 0.08), transparent 55%),
+    radial-gradient(ellipse 60% 45% at 50% 105%, rgba(16, 185, 129, 0.06), transparent 60%);
+  color: #0f172a;
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+html[data-theme="light"] aside {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 4px 0 24px -8px rgba(15, 23, 42, 0.06);
+}
+
+html[data-theme="light"] header#status-banner {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 4px 20px -8px rgba(15, 23, 42, 0.06);
+}
+
+html[data-theme="light"] .soc-card {
+  background-color: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 24px -6px rgba(15, 23, 42, 0.07);
+}
+
+html[data-theme="light"] .soc-input {
+  background-color: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+html[data-theme="light"] .soc-input::placeholder {
+  color: #64748b;
+}
+
+html[data-theme="light"] .btn-secondary {
+  background-color: #ffffff;
+  border-color: #cbd5e1;
+  color: #334155;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+html[data-theme="light"] .btn-secondary:hover {
+  background-color: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+html[data-theme="light"] thead {
+  background-color: #f8fafc !important;
+  color: #475569 !important;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+html[data-theme="light"] tbody tr:hover,
+html[data-theme="light"] .hover\:bg-slate-900\/35:hover,
+html[data-theme="light"] .hover\:bg-slate-900\/70:hover,
+html[data-theme="light"] .hover\:bg-slate-900\/80:hover,
+html[data-theme="light"] .hover\:bg-slate-900\/90:hover,
+html[data-theme="light"] .hover\:bg-slate-800:hover,
+html[data-theme="light"] .hover\:bg-slate-800\/80:hover {
+  background-color: #f1f5f9 !important;
+}
+
+html[data-theme="light"] .hover\:border-indigo-500\/45:hover {
+  border-color: rgba(99, 102, 241, 0.45) !important;
+}
+
+html[data-theme="light"] .hover\:border-slate-700:hover {
+  border-color: #cbd5e1 !important;
+}
+
+html[data-theme="light"] .hover\:text-slate-100:hover,
+html[data-theme="light"] .hover\:text-slate-200:hover {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]),
+html[data-theme="light"] .border-slate-800,
+html[data-theme="light"] .border-slate-800\/80,
+html[data-theme="light"] .border-slate-800\/90,
+html[data-theme="light"] .border-slate-700,
+html[data-theme="light"] .border-slate-700\/80 {
+  border-color: #e2e8f0 !important;
+}
+
+/* Recessed panels */
+html[data-theme="light"] .bg-slate-950,
+html[data-theme="light"] .bg-slate-950\/35,
+html[data-theme="light"] .bg-slate-950\/50,
+html[data-theme="light"] .bg-slate-950\/55,
+html[data-theme="light"] .bg-slate-950\/60,
+html[data-theme="light"] .bg-slate-950\/65,
+html[data-theme="light"] .bg-slate-950\/70,
+html[data-theme="light"] .bg-slate-950\/80,
+html[data-theme="light"] .bg-slate-950\/90 {
+  background-color: #f8fafc !important;
+}
+
+html[data-theme="light"] .bg-slate-900,
+html[data-theme="light"] .bg-slate-900\/35,
+html[data-theme="light"] .bg-slate-900\/40,
+html[data-theme="light"] .bg-slate-900\/50,
+html[data-theme="light"] .bg-slate-900\/60,
+html[data-theme="light"] .bg-slate-900\/70,
+html[data-theme="light"] .bg-slate-900\/75,
+html[data-theme="light"] .bg-slate-900\/80,
+html[data-theme="light"] .bg-slate-800,
+html[data-theme="light"] .bg-slate-800\/70,
+html[data-theme="light"] .bg-slate-800\/90 {
+  background-color: #f1f5f9 !important;
+}
+
+/* Elevated popups, toasts & proper modal backdrop */
+html[data-theme="light"] #chat-suggest-popup,
+html[data-theme="light"] #toast-container > div {
+  background-color: #ffffff !important;
+  box-shadow: 0 12px 32px -6px rgba(15, 23, 42, 0.14) !important;
+}
+
+html[data-theme="light"] .modal-overlay {
+  background-color: rgba(15, 23, 42, 0.42) !important;
+}
+
+/* Semantic pastel surface fills */
+html[data-theme="light"] .bg-indigo-950\/20,
+html[data-theme="light"] .bg-indigo-950\/25,
+html[data-theme="light"] .bg-indigo-950\/35,
+html[data-theme="light"] .bg-indigo-500\/25 {
+  background-color: rgba(224, 231, 255, 0.85) !important;
+}
+
+html[data-theme="light"] .bg-indigo-500\/15,
+html[data-theme="light"] .bg-indigo-500\/20 {
+  background-color: #eef2ff !important;
+}
+
+html[data-theme="light"] .bg-emerald-500\/10,
+html[data-theme="light"] .bg-emerald-500\/15,
+html[data-theme="light"] .bg-emerald-500\/20 {
+  background-color: #ecfdf5 !important;
+}
+
+html[data-theme="light"] .bg-rose-500\/10,
+html[data-theme="light"] .bg-rose-500\/15,
+html[data-theme="light"] .bg-rose-500\/20,
+html[data-theme="light"] .bg-rose-950\/20 {
+  background-color: #fff1f2 !important;
+}
+
+html[data-theme="light"] .bg-amber-500\/10,
+html[data-theme="light"] .bg-amber-500\/15,
+html[data-theme="light"] .bg-amber-500\/20 {
+  background-color: #fffbeb !important;
+}
+
+html[data-theme="light"] .bg-sky-500\/15 {
+  background-color: #f0f9ff !important;
+}
+
+html[data-theme="light"] .bg-cyan-500\/10,
+html[data-theme="light"] .bg-cyan-500\/15,
+html[data-theme="light"] .bg-cyan-500\/20,
+html[data-theme="light"] .bg-cyan-950\/20 {
+  background-color: #ecfeff !important;
+}
+
+html[data-theme="light"] .bg-purple-500\/15 {
+  background-color: #faf5ff !important;
+}
+
+/* Soften dark-theme heavy shadows */
+html[data-theme="light"] .shadow-black\/50,
+html[data-theme="light"] .shadow-indigo-950\/30,
+html[data-theme="light"] .shadow-indigo-950\/40,
+html[data-theme="light"] .shadow-rose-950\/20,
+html[data-theme="light"] .shadow-rose-950\/30 {
+  --tw-shadow-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+/* Crisp light-mode typography & high-contrast accents */
+html[data-theme="light"] .text-white,
+html[data-theme="light"] .text-slate-100 {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .text-slate-200 {
+  color: #1e293b !important;
+}
+
+html[data-theme="light"] .text-slate-300 {
+  color: #334155 !important;
+}
+
+html[data-theme="light"] .text-slate-400 {
+  color: #475569 !important;
+}
+
+html[data-theme="light"] .text-slate-500 {
+  color: #64748b !important;
+}
+
+html[data-theme="light"] .text-rose-200,
+html[data-theme="light"] .text-rose-300,
+html[data-theme="light"] .text-rose-400 {
+  color: #be123c !important;
+}
+
+html[data-theme="light"] .text-amber-200,
+html[data-theme="light"] .text-amber-300,
+html[data-theme="light"] .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html[data-theme="light"] .text-emerald-200,
+html[data-theme="light"] .text-emerald-300,
+html[data-theme="light"] .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html[data-theme="light"] .text-cyan-100,
+html[data-theme="light"] .text-cyan-300,
+html[data-theme="light"] .text-cyan-400 {
+  color: #0e7490 !important;
+}
+
+html[data-theme="light"] .text-indigo-100,
+html[data-theme="light"] .text-indigo-200,
+html[data-theme="light"] .text-indigo-300,
+html[data-theme="light"] .text-indigo-400 {
+  color: #4338ca !important;
+}
+
+html[data-theme="light"] .text-sky-200,
+html[data-theme="light"] .text-sky-300 {
+  color: #0369a1 !important;
+}
+
+html[data-theme="light"] .text-purple-300 {
+  color: #7e22ce !important;
+}
+
+html[data-theme="light"] code {
+  border: 1px solid #e2e8f0;
+}
+
+html[data-theme="light"] kbd {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+/* Preserve bright white ink inside solid gradient buttons, own chat bubbles & logo emblem */
+html[data-theme="light"] .btn-primary,
+html[data-theme="light"] .btn-danger,
+html[data-theme="light"] .btn-success,
+html[data-theme="light"] .btn-warning,
+html[data-theme="light"] .btn-info,
+html[data-theme="light"] .brand-emblem,
+html[data-theme="light"] .chat-bubble-own,
+html[data-theme="light"] .btn-primary *,
+html[data-theme="light"] .btn-danger *,
+html[data-theme="light"] .btn-success *,
+html[data-theme="light"] .btn-warning *,
+html[data-theme="light"] .btn-info *,
+html[data-theme="light"] .brand-emblem *,
+html[data-theme="light"] .chat-bubble-own * {
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] .chat-bubble-other {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] aside nav button[class*="from-indigo-500/25"] {
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.14), rgba(6, 182, 212, 0.08)) !important;
+  color: #3730a3 !important;
+  box-shadow: 0 2px 10px -2px rgba(99, 102, 241, 0.18) !important;
+}

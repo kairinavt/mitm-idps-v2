@@ -1,0 +1,42 @@
+FROM node:20-alpine AS frontend-builder
+
+WORKDIR /build/frontend-react
+COPY frontend-react/package*.json ./
+RUN npm install --no-audit --no-fund
+COPY frontend-react/ ./
+RUN npm run build
+
+FROM python:3.11-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    iptables \
+    tcpdump \
+    iproute2 \
+    iputils-ping \
+    net-tools \
+    curl \
+    dnsutils \
+    ca-certificates \
+    libpcap0.8 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir \
+    "scapy>=2.5,<2.7" \
+    fastapi \
+    "opentelemetry-api>=1.44,<1.46" \
+    "uvicorn[standard]" \
+    httpx \
+    pydantic \
+    python-multipart \
+    "psycopg[binary]>=3.1,<4"
+
+COPY --from=frontend-builder /build/frontend/dist /frontend/dist
+
+COPY docker/idps-entrypoint.sh /usr/local/bin/idps-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/idps-entrypoint.sh \
+    && chmod +x /usr/local/bin/idps-entrypoint.sh
+
+WORKDIR /app

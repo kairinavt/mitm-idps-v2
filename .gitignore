@@ -1,0 +1,22 @@
+# Python & local DB/runtime
+idps/idps.db
+idps/idps.db-*
+idps/certs/
+idps/pcaps/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.pytest_cache/
+
+# Frontend dependencies (keep frontend/dist built for out-of-the-box docker compose bind mount)
+frontend-react/node_modules/
+
+# Word thesis drafts/reports (excluded per user preference)
+docs/*.docx
+~$*.docx
+
+# Local env & OS artifacts
+.env
+.DS_Store
+Thumbs.db

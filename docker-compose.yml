@@ -1,0 +1,109 @@
+services:
+  mitm_postgres:
+    image: postgres:16-alpine
+    container_name: mitm_postgres
+    hostname: mitm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${IDPS_PG_DB:-idps}
+      POSTGRES_USER: ${IDPS_PG_USER:-idps}
+      POSTGRES_PASSWORD: ${IDPS_PG_PASSWORD:-idps_secure_lab_pw}
+    volumes:
+      - mitm_pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+    networks:
+      - idps_backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${IDPS_PG_USER:-idps} -d ${IDPS_PG_DB:-idps}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mitm_idps:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.nettools
+    container_name: mitm_idps
+    hostname: idps-monitor
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    sysctls:
+      net.ipv4.ip_forward: "1"
+      net.ipv4.conf.all.send_redirects: "0"
+      net.ipv4.conf.default.send_redirects: "0"
+      net.ipv4.conf.all.accept_redirects: "0"
+    ports:
+      - "8000:8000"
+    environment:
+      - AUTO_START_IDPS=1
+      - IDPS_RBAC_ENFORCE=1
+      - DATABASE_URL=postgresql://${IDPS_PG_USER:-idps}:${IDPS_PG_PASSWORD:-idps_secure_lab_pw}@mitm_postgres:5432/${IDPS_PG_DB:-idps}
+    depends_on:
+      mitm_postgres:
+        condition: service_healthy
+    volumes:
+      - ./idps:/app
+      - ./frontend:/frontend
+    networks:
+      br-mitm:
+        ipv4_address: 10.10.0.30
+        mac_address: "02:42:0a:0a:00:30"
+      idps_backend: {}
+    entrypoint: ["/usr/local/bin/idps-entrypoint.sh"]
+    command: ["tail", "-f", "/dev/null"]
+
+  mitm_victim:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.nettools
+    container_name: mitm_victim
+    hostname: victim
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    sysctls:
+      net.ipv4.conf.all.accept_redirects: "0"
+      net.ipv4.conf.default.accept_redirects: "0"
+    volumes:
+      - ./victim:/victim
+    networks:
+      br-mitm:
+        ipv4_address: 10.10.0.10
+        mac_address: "02:42:0a:0a:00:10"
+    depends_on:
+      - mitm_idps
+    command: ["sh", "-c", "ip route replace default via 10.10.0.30 && tail -f /dev/null"]
+
+  mitm_attacker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.nettools
+    container_name: mitm_attacker
+    hostname: attacker
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    volumes:
+      - ./attacker:/attacker
+    networks:
+      br-mitm:
+        ipv4_address: 10.10.0.20
+        mac_address: "02:42:0a:0a:00:20"
+    command: ["tail", "-f", "/dev/null"]
+
+networks:
+  br-mitm:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-mitm
+    ipam:
+      config:
+        - subnet: 10.10.0.0/24
+          gateway: 10.10.0.1
+  idps_backend:
+    driver: bridge
+
+volumes:
+  mitm_pgdata: {}
