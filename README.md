@@ -1,5 +1,4 @@
-﻿# MitM IDPS v2.0 — Hệ thống Phát hiện & Ngăn chặn Tấn công Man-in-the-Middle Đa tầng
-
+﻿# MitM IDPS v2.0 — Hệ thống Phát hiện & Ngăn chặn Tấn công Man-in-the-Middle Mô Phỏng
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose%20v2-2496ED?logo=docker&logoColor=white)](./docker-compose.yml)
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](./idps/main.py)
 [![FastAPI](https://img.shields.io/badge/FastAPI-REST%20%2B%20WebSocket-009688?logo=fastapi&logoColor=white)](./idps/api.py)
