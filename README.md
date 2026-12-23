@@ -1,5 +1,9 @@
+<<<<<<< HEAD
 # MitM IDPS v2.0 — Hệ thống Phát hiện & Ngăn chặn Tấn công Man-in-the-Middle Đa tầng
 
+
+# MitM IDPS v2.0 — Hệ thống Phát hiện & Ngăn chặn Tấn công Man-in-the-Middle Mô Phỏng
+>>>>>>> 05a3a1d8ef4d9fbcbf8d7875f3f73b431d94f205
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose%20v2-2496ED?logo=docker&logoColor=white)](./docker-compose.yml)
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](./idps/main.py)
 [![FastAPI](https://img.shields.io/badge/FastAPI-REST%20%2B%20WebSocket-009688?logo=fastapi&logoColor=white)](./idps/api.py)
@@ -8,6 +12,9 @@
 
 Hệ thống **MitM IDPS (Intrusion Detection & Prevention System)** chạy trên cụm Docker cô lập đóng vai trò **Inline Gateway**, giúp giám sát lưu lượng mạng nội bộ theo thời gian thực, phát hiện chuỗi tấn công **Man-in-the-Middle (MitM)** đa tầng (L2/L3/L4/L7), tự động cô lập địa chỉ MAC qua `iptables`, lưu chứng cứ gói tin PCAP và cung cấp bảng điều khiển SOC trực quan.
 
+---
+
+> **Video Demo hệ thống:** [Xem trực tiếp trên GitHub (docs/videos/demo.mp4)](https://github.com/kairinavt/mitm-idps-v2/blob/main/docs/videos/demo.mp4) | [Tải xuống (.mp4 — 29,8 MB)](https://github.com/kairinavt/mitm-idps-v2/raw/main/docs/videos/demo.mp4)
 ---
 
 ## Mục lục
