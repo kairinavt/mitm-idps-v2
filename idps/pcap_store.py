@@ -30,15 +30,38 @@ class PcapEvidenceStore:
         max_packets_per_mac: int = 100,
         max_alert_entries: int = 200,
         storage_dir: str | Path | None = None,
+        max_tracked_macs: int = 1024,
     ) -> None:
         self._lock = threading.RLock()
         self.max_packets_per_mac = max(1, int(max_packets_per_mac))
         self.max_alert_entries = max(1, int(max_alert_entries))
+        self.max_tracked_macs = max(16, int(max_tracked_macs))
         self.storage_dir = Path(storage_dir) if storage_dir is not None else None
+        self._by_mac: OrderedDict[str, deque[Any]] = OrderedDict()
+        self._by_alert: OrderedDict[str, list[Any]] = OrderedDict()
+        self._writes_since_disk_prune = 0
         if self.storage_dir is not None:
             self.storage_dir.mkdir(parents=True, exist_ok=True)
-        self._by_mac: dict[str, deque[Any]] = {}
-        self._by_alert: OrderedDict[str, list[Any]] = OrderedDict()
+            self.prune_disk_alert_pcaps()
+
+    def prune_disk_alert_pcaps(self) -> int:
+        """Enforce max_alert_entries across persisted alert_*.pcap files on disk (survives restarts)."""
+        if self.storage_dir is None or not self.storage_dir.is_dir():
+            return 0
+        with self._lock:
+            files = [p for p in self.storage_dir.glob("alert_*.pcap") if p.is_file()]
+            excess = len(files) - self.max_alert_entries
+            if excess <= 0:
+                return 0
+            files.sort(key=lambda p: p.stat().st_mtime)
+            removed = 0
+            for old_file in files[:excess]:
+                try:
+                    old_file.unlink(missing_ok=True)
+                    removed += 1
+                except OSError:
+                    continue
+            return removed
 
     @staticmethod
     def _packets_to_pcap_bytes(packets: list[Any]) -> bytes:
@@ -75,8 +98,12 @@ class PcapEvidenceStore:
         with self._lock:
             dq = self._by_mac.get(mac)
             if dq is None:
+                if len(self._by_mac) >= self.max_tracked_macs:
+                    self._by_mac.popitem(last=False)
                 dq = deque(maxlen=self.max_packets_per_mac)
                 self._by_mac[mac] = dq
+            else:
+                self._by_mac.move_to_end(mac)
             dq.append(packet)
 
     def record_alert_packet(self, alert_id: str, source_mac: str, packet: Any) -> None:
@@ -98,6 +125,10 @@ class PcapEvidenceStore:
             alert_path = self._alert_pcap_path(aid)
             if alert_path is not None:
                 alert_path.write_bytes(self._packets_to_pcap_bytes(pkts))
+                self._writes_since_disk_prune += 1
+                if self._writes_since_disk_prune >= 20:
+                    self._writes_since_disk_prune = 0
+                    self.prune_disk_alert_pcaps()
             try:
                 norm = normalize_mac(source_mac)
                 mac_path = self._mac_pcap_path(norm)

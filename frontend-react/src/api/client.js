@@ -162,14 +162,19 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
-  changePassword: (currentPassword, newPassword) =>
-    request("/api/auth/change-password", {
+  changePassword: async (currentPassword, newPassword) => {
+    const res = await request("/api/auth/change-password", {
       method: "POST",
       body: JSON.stringify({
         current_password: currentPassword,
         new_password: newPassword,
       }),
-    }),
+    });
+    if (res && res.token) {
+      localStorage.setItem("idps_auth_token", res.token);
+    }
+    return res;
+  },
   createUser: (payload) =>
     request("/api/auth/users", {
       method: "POST",
@@ -248,6 +253,32 @@ export const api = {
     appendAuthToken(`/api/alerts/${encodeURIComponent(alertId)}/pcap`),
   getExportUrl: (format, filters) =>
     appendAuthToken(`/api/export${buildQuery({ format, ...(filters || {}) })}`),
+  getAnalytics: () => request("/api/analytics"),
+  retrainMl: (payload = {}) =>
+    request("/api/ml/retrain", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getMlPolicy: () => request("/api/ml/policy"),
+  updateMlPolicy: (payload) =>
+    request("/api/ml/policy", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  uploadMlPcapDataset: (payload) =>
+    request("/api/ml/dataset/pcap", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  uploadMlCsvDataset: (payload) =>
+    request("/api/ml/dataset/csv", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  clearMlDataset: (retrain = true) =>
+    request(`/api/ml/dataset?retrain=${retrain ? "true" : "false"}`, {
+      method: "DELETE",
+    }),
 };
 
 export class IDPSWebSocket {

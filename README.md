@@ -1,4 +1,4 @@
-﻿# MitM IDPS v2.0 — Hệ thống Phát hiện & Ngăn chặn Tấn công Man-in-the-Middle Đa tầng
+# MitM IDPS v2.0 — Hệ thống Phát hiện & Ngăn chặn Tấn công Man-in-the-Middle Đa tầng
 
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose%20v2-2496ED?logo=docker&logoColor=white)](./docker-compose.yml)
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](./idps/main.py)
@@ -34,8 +34,10 @@ Hệ thống **MitM IDPS (Intrusion Detection & Prevention System)** chạy trê
   - **Tầng 3/4/LAN (`idps/lan_detector.py`):** `DHCP_ROGUE_SERVER`, `ICMP_REDIRECT`, `HTTP_DOWNGRADE` (SSL Strip).
   - **Tầng 7 — DNS (`idps/dns_detector.py`):** `DNS_SPOOF` (kiểm tra Baseline + xung đột Transaction ID).
   - **Tầng 7 — TLS (`idps/tls_detector.py`):** `CERT_MISMATCH` (trích xuất SNI từ `ClientHello`, ghép phân đoạn TCP gói `Certificate`, đối chiếu `SHA-256` với `baseline.json`).
-- **Phòng thủ chủ động (IDS / IPS):**
-  - Chế độ **IDS** chỉ ghi nhật ký và cảnh báo; chế độ **IPS** tự động chèn rule `iptables DROP` theo địa chỉ MAC (kèm tùy chọn thời hạn TTL tự động gỡ chặn).
+- **Phòng thủ chủ động hai tầng (Hybrid Tiered IDS / IPS):**
+  - Chế độ **IDS** chỉ ghi nhật ký và cảnh báo; chế độ **IPS** phân tách hai tầng xử lý để chống khóa nhầm người dùng:
+    - **Luật chính xác tuyệt đối** (`ARP_*`, `DNS_SPOOF`, `CERT_MISMATCH`, `DHCP_ROGUE_SERVER`, `ICMP_REDIRECT`, `HTTP_DOWNGRADE`) hoặc **tấn công phối hợp đa giai đoạn**: tự động chèn rule `iptables DROP` chặn vĩnh viễn ngay lập tức.
+    - **Cảnh báo Hành vi & Học máy đơn lẻ** (`ML_RF_CLASSIFICATION`, `ML_ISOLATION_ANOMALY`, `TRAFFIC_ZSCORE_ANOMALY`, `ENTROPY_*`): chỉ cảnh báo + cộng điểm rủi ro (`ALERT_ONLY`) khi điểm `< 90`; tự động **cô lập tạm thời `300s`** khi điểm tin cậy `>= 90`.
   - Cơ chế **Self-Lockout Protection (`ProtectedMacError`)**: không bao giờ tự chặn MAC của Gateway hoặc thiết bị nằm trong `trusted_hosts`.
 - **Phát lại PCAP dạng luồng (Streaming PCAP Replay — tới 200 MB):**
   - Upload nhị phân dạng luồng (`application/octet-stream` / `multipart/form-data`) ra file tạm và đọc từng gói tin tuần tự bằng `scapy.utils.PcapReader` tốn **O(1) RAM**.
@@ -214,6 +216,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/pcap/re
 | `DATABASE_URL` | *(PostgreSQL trong Compose)* | Chuỗi kết nối PostgreSQL; nếu để trống sẽ dùng SQLite tại `idps/idps.db` |
 | `IDPS_MAX_PCAP_UPLOAD_MB` | `200` | Giới hạn dung lượng file PCAP upload streaming tối đa (tối thiểu `10` MB) |
 | `IDPS_MAX_PCAP_STREAM_PACKETS` | `200000` | Số gói tin tối đa xử lý trong một job streaming PCAP |
+| `IDPS_ML_AUTO_BLOCK_SCORE` | `90` | Ngưỡng điểm rủi ro tối thiểu để cảnh báo ML đơn lẻ kích hoạt cô lập tạm thời trong chế độ IPS |
+| `IDPS_ML_QUARANTINE_TTL` | `300` | Thời hạn (giây) tự động gỡ chặn cho MAC bị cô lập bởi cảnh báo ML độ tin cậy cao |
 | `IDPS_AUTH_SECRET` | *(tự sinh & lưu DB)* | Khóa bí mật ký token HMAC-SHA256 |
 | `IDPS_USERS_JSON` | *(seed `admin`/`analyst`/`viewer`)* | JSON khởi tạo danh sách tài khoản tùy chỉnh |
 
@@ -222,10 +226,10 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/pcap/re
 ## 9. Kiểm thử & Mô phỏng lưu lượng
 
 ```bash
-# 1. Chạy toàn bộ 45 unit & integration tests của Backend
+# 1. Chạy toàn bộ 57 unit & integration tests của Backend
 docker exec -e IDPS_RBAC_ENFORCE=0 mitm_idps python3 -m unittest discover -s /app -p "test_*.py" -v
 
-# 2. Chạy toàn bộ 11 test giao diện Frontend (Vitest) + kiểm tra build production
+# 2. Chạy toàn bộ 12 test giao diện Frontend (Vitest) + kiểm tra build production
 docker run --rm -v "${PWD}:/workspace" -w /workspace/frontend-react node:20-alpine sh -c "npm install --no-audit --no-fund && npm test && npm run build"
 
 # 3. Phát lưu lượng sạch DNS/TLS định kỳ từ mitm_victim để test trạng thái bình thường

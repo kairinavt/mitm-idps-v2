@@ -31,10 +31,12 @@ class ARPDetector:
         arp_rate_limit_per_sec: int = 15,
         window_seconds: float = 1.0,
         rate_alert_cooldown: float = 1.0,
+        max_tracked_hosts: int = 4096,
     ) -> None:
         self._lock = threading.RLock()
         self.window_seconds = float(window_seconds)
         self.rate_alert_cooldown = float(rate_alert_cooldown)
+        self.max_tracked_hosts = max(64, int(max_tracked_hosts))
         self._trusted_hosts: dict[str, str] = {}
         self._arp_rate_limit = 15
         self._packet_times: dict[str, deque[float]] = defaultdict(deque)
@@ -46,9 +48,16 @@ class ARPDetector:
     def _record_observed_host(self, ip: str, mac: str) -> None:
         if not _is_unicast_host_ip(ip) or not is_valid_mac(mac) or mac == "ff:ff:ff:ff:ff:ff":
             return
+        expected = self._trusted_hosts.get(ip)
+        if expected is not None and expected != mac:
+            # Never let a spoofed frame poison trusted host discovery records
+            return
         now_iso = utc_now_iso()
         entry = self._observed_hosts.get(ip)
         if entry is None:
+            if len(self._observed_hosts) >= self.max_tracked_hosts:
+                oldest_ip = next(iter(self._observed_hosts))
+                self._observed_hosts.pop(oldest_ip, None)
             self._observed_hosts[ip] = {
                 "ip": ip,
                 "mac": mac,
@@ -115,7 +124,8 @@ class ARPDetector:
 
         with self._lock:
             # 1. Ethernet source vs ARP sender hardware address mismatch
-            if eth_src and arp_hwsrc and eth_src != arp_hwsrc:
+            header_inconsistent = bool(eth_src and arp_hwsrc and eth_src != arp_hwsrc)
+            if header_inconsistent:
                 alerts.append(
                     make_alert(
                         alert_type="ARP_HEADER_INCONSISTENCY",
@@ -131,11 +141,13 @@ class ARPDetector:
                 )
 
             # 2. IP-MAC mismatch against trusted_hosts baseline or dynamic ARP flip
+            trusted_mismatch = False
             expected_mac = self._trusted_hosts.get(arp_psrc)
             if expected_mac is not None:
                 mismatched_arp = bool(arp_hwsrc and arp_hwsrc != expected_mac)
                 mismatched_eth = bool(eth_src and eth_src != expected_mac)
                 if mismatched_arp or mismatched_eth:
+                    trusted_mismatch = True
                     offender_mac = eth_src if mismatched_eth else arp_hwsrc
                     alerts.append(
                         make_alert(
@@ -150,7 +162,7 @@ class ARPDetector:
                             ),
                         )
                     )
-            elif _is_unicast_host_ip(arp_psrc) and is_valid_mac(arp_hwsrc):
+            elif _is_unicast_host_ip(arp_psrc) and is_valid_mac(arp_hwsrc) and not header_inconsistent:
                 prev_mac = self._dynamic_ip_mac.get(arp_psrc)
                 if prev_mac is not None and prev_mac != arp_hwsrc:
                     offender = eth_src or arp_hwsrc
@@ -167,11 +179,26 @@ class ARPDetector:
                             ),
                         )
                     )
+                if len(self._dynamic_ip_mac) >= self.max_tracked_hosts and arp_psrc not in self._dynamic_ip_mac:
+                    oldest_dyn = next(iter(self._dynamic_ip_mac))
+                    self._dynamic_ip_mac.pop(oldest_dyn, None)
                 self._dynamic_ip_mac[arp_psrc] = arp_hwsrc
 
-            self._record_observed_host(arp_psrc, arp_hwsrc)
+            if not header_inconsistent and not trusted_mismatch:
+                self._record_observed_host(arp_psrc, arp_hwsrc)
 
-            # 3. Sliding-window ARP packet rate anomaly
+            # 3. Sliding-window ARP packet rate anomaly (bounded tracker against MAC-spoof flood)
+            if source_mac not in self._packet_times and len(self._packet_times) >= self.max_tracked_hosts:
+                stale_macs = [
+                    m for m, dq in self._packet_times.items() if not dq or dq[-1] <= ts - self.window_seconds
+                ]
+                for m in stale_macs[: max(1, len(stale_macs))]:
+                    self._packet_times.pop(m, None)
+                    self._last_rate_alert.pop(m, None)
+                if len(self._packet_times) >= self.max_tracked_hosts:
+                    oldest_mac = next(iter(self._packet_times))
+                    self._packet_times.pop(oldest_mac, None)
+                    self._last_rate_alert.pop(oldest_mac, None)
             history = self._packet_times[source_mac]
             history.append(ts)
             cutoff = ts - self.window_seconds

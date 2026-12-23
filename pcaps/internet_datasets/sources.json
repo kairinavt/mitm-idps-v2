@@ -1,0 +1,359 @@
+﻿[
+    {
+        "class":  "ARP_SPOOF_MITM",
+        "filename":  "kbandla_arp_poison.pcap",
+        "url":  "https://raw.githubusercontent.com/kbandla/pcaps/master/layer2/arp_poison.pcap",
+        "bytes":  64897,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "ARP_SPOOF_MITM",
+        "filename":  "researcher111_arpspoof.pcap",
+        "url":  "https://raw.githubusercontent.com/researcher111/ARP-pcap-files/master/arpspoof.pcap",
+        "bytes":  15127421,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "DNS_ANOMALY",
+        "filename":  "dmachard_dns2tcp.pcap",
+        "url":  "https://raw.githubusercontent.com/dmachard/datasets-malicious-dns/main/dns2tcp.pcap",
+        "bytes":  4522,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "DNS_ANOMALY",
+        "filename":  "dmachard_dnscat2.pcap",
+        "url":  "https://raw.githubusercontent.com/dmachard/datasets-malicious-dns/main/dnscat2.pcap",
+        "bytes":  3619,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "DNS_ANOMALY",
+        "filename":  "dmachard_dnsextrator.pcap",
+        "url":  "https://raw.githubusercontent.com/dmachard/datasets-malicious-dns/main/dnsextrator.pcap",
+        "bytes":  8782,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "DNS_ANOMALY",
+        "filename":  "dmachard_iodine.pcap",
+        "url":  "https://raw.githubusercontent.com/dmachard/datasets-malicious-dns/main/iodine.pcap",
+        "bytes":  3454,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "DNS_ANOMALY",
+        "filename":  "dmachard_sods.pcap",
+        "url":  "https://raw.githubusercontent.com/dmachard/datasets-malicious-dns/main/sods.pcap",
+        "bytes":  191407,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "DNS_ANOMALY",
+        "filename":  "ggyggy666_iodine_cname.pcap",
+        "url":  "https://raw.githubusercontent.com/ggyggy666/DNS-Tunnel-Datasets/main/tunnel/iodine-cname.pcap",
+        "bytes":  4049012,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "DNS_ANOMALY",
+        "filename":  "ggyggy666_dns_shell.pcap",
+        "url":  "https://raw.githubusercontent.com/ggyggy666/DNS-Tunnel-Datasets/main/tunnel/DNS-shell.pcap",
+        "bytes":  6925359,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "kbandla_synscan.pcap",
+        "url":  "https://raw.githubusercontent.com/kbandla/pcaps/master/malicious/scanning/synscan.pcap",
+        "bytes":  148872,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "kbandla_activeosfingerprinting.pcap",
+        "url":  "https://raw.githubusercontent.com/kbandla/pcaps/master/malicious/scanning/activeosfingerprinting.pcap",
+        "bytes":  5772,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "markofu_portscan.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/PracticalPacketAnalysis/ppa-capture-files/portscan.pcap",
+        "bytes":  2228,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "animeshthube_synscan_sample.pcap",
+        "url":  "https://raw.githubusercontent.com/animeshthube/network-traffic-analysis-wireshark/main/pcap/sample_capture.pcap",
+        "bytes":  4605,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "2kabhishek_syn_test_data.pcap",
+        "url":  "https://raw.githubusercontent.com/2KAbhishek/syn-detector/main/test-data.pcap",
+        "bytes":  3127348,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "kbandla_http_espn.pcap",
+        "url":  "https://raw.githubusercontent.com/kbandla/pcaps/master/layer7/http_espn.pcap",
+        "bytes":  667501,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "kbandla_dns.pcap",
+        "url":  "https://raw.githubusercontent.com/kbandla/pcaps/master/layer7/dns.pcap",
+        "bytes":  4338,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "markofu_http.cap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/PracticalPacketAnalysis/ppa-capture-files/http.cap",
+        "bytes":  25803,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "markofu_dns.cap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/PracticalPacketAnalysis/ppa-capture-files/dns.cap",
+        "bytes":  160218,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "markofu_email_troubles.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/PracticalPacketAnalysis/ppa-capture-files/email-troubles.pcap",
+        "bytes":  341361,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "ggyggy666_normal_00003.pcap",
+        "url":  "https://raw.githubusercontent.com/ggyggy666/DNS-Tunnel-Datasets/main/normal/normal/normal_00003_20230805162300.pcap",
+        "bytes":  3628064,
+        "magic":  "0a0d0d0a"
+    },
+    {
+        "class":  "ARP_FLOOD_SCAN",
+        "filename":  "wireshark_arp_storm.pcap",
+        "url":  "https://wiki.wireshark.org/SampleCaptures (local pcaps/arp-storm.pcap)",
+        "bytes":  47296,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "ARP_SPOOF_MITM",
+        "filename":  "ccece2025_arp_spoofing.pcap",
+        "url":  "https://raw.githubusercontent.com/kof0505/CCECE-2025-Network-Datasets/main/Non-Aquatic%20Deployment%20Dataset/PCAP/ARP_Spoofingcapture.pcap",
+        "bytes":  139631,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "ARP_SPOOF_MITM",
+        "filename":  "ccece2025_iout_arp_spoofing.pcap",
+        "url":  "https://raw.githubusercontent.com/kof0505/CCECE-2025-Network-Datasets/main/Aquatic%20Deployment%20Dataset/PCAP/IoUT_UNDERWATER_ARP_SPOOFING.pcap",
+        "bytes":  101065,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "zeek_nmap_vsn.pcap",
+        "url":  "https://raw.githubusercontent.com/zeek/zeek/master/testing/btest/Traces/nmap-vsn.pcap",
+        "bytes":  33196,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "DNS_ANOMALY",
+        "filename":  "ggyggy666_iodine_a.pcap",
+        "url":  "https://raw.githubusercontent.com/ggyggy666/DNS-Tunnel-Datasets/main/tunnel/iodine-a.pcap",
+        "bytes":  5606711,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "DNS_ANOMALY",
+        "filename":  "ggyggy666_dnscat2_cname.pcap",
+        "url":  "https://raw.githubusercontent.com/ggyggy666/DNS-Tunnel-Datasets/main/tunnel/dnscat2-cname.pcap",
+        "bytes":  11118722,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "zeek_bro_org.pcap",
+        "url":  "https://raw.githubusercontent.com/zeek/zeek/master/testing/btest/Traces/http/bro.org.pcap",
+        "bytes":  506533,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "zeek_http_206b.pcap",
+        "url":  "https://raw.githubusercontent.com/zeek/zeek/master/testing/btest/Traces/http/206_example_b.pcap",
+        "bytes":  1490467,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "zeek_chromium_google_quic.pcap",
+        "url":  "https://raw.githubusercontent.com/zeek/zeek/master/testing/btest/Traces/quic/chromium-115.0.5790.110-google-de-fragmented.pcap",
+        "bytes":  995072,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "zeek_firefox_google_quic.pcap",
+        "url":  "https://raw.githubusercontent.com/zeek/zeek/master/testing/btest/Traces/quic/quic_win11_firefox_google.pcap",
+        "bytes":  434215,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "zeek_tls12_stream.pcap",
+        "url":  "https://raw.githubusercontent.com/zeek/zeek/master/testing/btest/Traces/tls/tls-1.2-stream-keylog.pcap",
+        "bytes":  182026,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "zeek_sslv3.pcap",
+        "url":  "https://raw.githubusercontent.com/zeek/zeek/master/testing/btest/Traces/tls/ssl.v3.pcap",
+        "bytes":  190576,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "khushboo_http_jpegs.cap",
+        "url":  "https://raw.githubusercontent.com/khushboovdesai/http-PCAP/master/http_witp_jpegs.cap",
+        "bytes":  326754,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "markofu_ftp_uploadfailed.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/PracticalPacketAnalysis/ppa-capture-files/ftp-uploadfailed.pcap",
+        "bytes":  1548502,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "markofu_printerproblem.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/PracticalPacketAnalysis/ppa-capture-files/printerproblem.pcap",
+        "bytes":  105204,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "markofu_torrential_slowness.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/PracticalPacketAnalysis/ppa-capture-files/torrential-slowness.pcap",
+        "bytes":  72784,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "BENIGN",
+        "filename":  "ccece2025_network_sniff.pcap",
+        "url":  "https://raw.githubusercontent.com/kof0505/CCECE-2025-Network-Datasets/main/Non-Aquatic%20Deployment%20Dataset/PCAP/Network_Sniffcapture_ReducedSize.pcap",
+        "bytes":  4979180,
+        "magic":  "0a0d0d0a"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_ACK_SCAN.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  146024,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_FIN_SCAN.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  146024,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_FTP_BOUNCE_SCAN.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  904104,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_IP_PROTOCOL_SCAN.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  34902,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_NULL_SCAN.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  146024,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_RPC_SCAN.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  155204,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_TCP_CONNECT_SCAN.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  764352,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_TCP_SYN_SCAN.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  152340,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_UDP_SCAN.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  146058,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_version_scan.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  156833,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_WINDOW_SCAN.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  146024,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_nmap_XMAS_TREE_SCAN.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/NMAP_PCAPS.zip",
+        "bytes":  146024,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "RECON_PORT_SCAN",
+        "filename":  "evilfingers_xscan_xscan_capture.pcap",
+        "url":  "https://raw.githubusercontent.com/markofu/pcaps/master/EvilFingers/XScan.zip",
+        "bytes":  1779174,
+        "magic":  "d4c3b2a1"
+    },
+    {
+        "class":  "ARP_FLOOD_SCAN",
+        "filename":  "zeek_nmap_arp_sweep.pcap",
+        "url":  "https://raw.githubusercontent.com/zeek/zeek/master/testing/btest/Traces/nmap-vsn.pcap",
+        "bytes":  33196,
+        "magic":  "d4c3b2a1"
+    }
+]

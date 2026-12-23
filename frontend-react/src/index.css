@@ -200,15 +200,23 @@ html[data-theme="light"] .hover\:border-slate-700:hover {
 }
 
 html[data-theme="light"] .hover\:text-slate-100:hover,
-html[data-theme="light"] .hover\:text-slate-200:hover {
+html[data-theme="light"] .hover\:text-slate-200:hover,
+html[data-theme="light"] .hover\:text-white:hover {
   color: #0f172a !important;
+}
+
+html[data-theme="light"] .hover\:text-amber-200:hover {
+  color: #92400e !important;
 }
 
 html[data-theme="light"] .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]),
 html[data-theme="light"] .border-slate-800,
+html[data-theme="light"] .border-slate-800\/70,
+html[data-theme="light"] .border-slate-800\/75,
 html[data-theme="light"] .border-slate-800\/80,
 html[data-theme="light"] .border-slate-800\/90,
 html[data-theme="light"] .border-slate-700,
+html[data-theme="light"] .border-slate-700\/70,
 html[data-theme="light"] .border-slate-700\/80 {
   border-color: #e2e8f0 !important;
 }
@@ -216,11 +224,14 @@ html[data-theme="light"] .border-slate-700\/80 {
 /* Recessed panels */
 html[data-theme="light"] .bg-slate-950,
 html[data-theme="light"] .bg-slate-950\/35,
+html[data-theme="light"] .bg-slate-950\/40,
+html[data-theme="light"] .bg-slate-950\/45,
 html[data-theme="light"] .bg-slate-950\/50,
 html[data-theme="light"] .bg-slate-950\/55,
 html[data-theme="light"] .bg-slate-950\/60,
 html[data-theme="light"] .bg-slate-950\/65,
 html[data-theme="light"] .bg-slate-950\/70,
+html[data-theme="light"] .bg-slate-950\/75,
 html[data-theme="light"] .bg-slate-950\/80,
 html[data-theme="light"] .bg-slate-950\/90 {
   background-color: #f8fafc !important;
@@ -234,8 +245,11 @@ html[data-theme="light"] .bg-slate-900\/60,
 html[data-theme="light"] .bg-slate-900\/70,
 html[data-theme="light"] .bg-slate-900\/75,
 html[data-theme="light"] .bg-slate-900\/80,
+html[data-theme="light"] .bg-slate-900\/90,
+html[data-theme="light"] .bg-slate-900\/95,
 html[data-theme="light"] .bg-slate-800,
 html[data-theme="light"] .bg-slate-800\/70,
+html[data-theme="light"] .bg-slate-800\/80,
 html[data-theme="light"] .bg-slate-800\/90 {
   background-color: #f1f5f9 !important;
 }
@@ -255,6 +269,7 @@ html[data-theme="light"] .modal-overlay {
 html[data-theme="light"] .bg-indigo-950\/20,
 html[data-theme="light"] .bg-indigo-950\/25,
 html[data-theme="light"] .bg-indigo-950\/35,
+html[data-theme="light"] .bg-indigo-950\/40,
 html[data-theme="light"] .bg-indigo-500\/25 {
   background-color: rgba(224, 231, 255, 0.85) !important;
 }
@@ -337,17 +352,21 @@ html[data-theme="light"] .text-rose-400 {
 
 html[data-theme="light"] .text-amber-200,
 html[data-theme="light"] .text-amber-300,
+html[data-theme="light"] .text-amber-300\/90,
 html[data-theme="light"] .text-amber-400 {
   color: #b45309 !important;
 }
 
 html[data-theme="light"] .text-emerald-200,
 html[data-theme="light"] .text-emerald-300,
+html[data-theme="light"] .text-emerald-300\/90,
 html[data-theme="light"] .text-emerald-400 {
   color: #047857 !important;
 }
 
 html[data-theme="light"] .text-cyan-100,
+html[data-theme="light"] .text-cyan-100\/90,
+html[data-theme="light"] .text-cyan-200,
 html[data-theme="light"] .text-cyan-300,
 html[data-theme="light"] .text-cyan-400 {
   color: #0e7490 !important;
@@ -401,6 +420,10 @@ html[data-theme="light"] .chat-bubble-other {
   background-color: #ffffff !important;
   border-color: #e2e8f0 !important;
   color: #0f172a !important;
+}
+
+html[data-theme="light"] #ticket-chat-messages {
+  background-color: #f8fafc;
 }
 
 html[data-theme="light"] aside nav button[class*="from-indigo-500/25"] {

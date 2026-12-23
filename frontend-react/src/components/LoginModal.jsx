@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { KeyRound, ShieldCheck, X } from "lucide-react";
+import { KeyRound, X } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
 
 export default function LoginModal({ open, onClose, onLogin }) {
@@ -9,11 +9,6 @@ export default function LoginModal({ open, onClose, onLogin }) {
   const [submitting, setSubmitting] = useState(false);
 
   if (!open) return null;
-
-  const fillDemo = (u, p) => {
-    setUsername(u);
-    setPassword(p);
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -49,35 +44,6 @@ export default function LoginModal({ open, onClose, onLogin }) {
           </button>
         </div>
 
-        <p className="mb-4 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs leading-relaxed text-slate-400">
-          <ShieldCheck className="mr-1.5 inline h-3.5 w-3.5 text-indigo-400" />
-          {t("login.rbac_note")}
-        </p>
-
-        <div className="mb-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => fillDemo("admin", "admin123")}
-          >
-            {t("login.fill_admin")}
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => fillDemo("analyst", "analyst123")}
-          >
-            {t("login.fill_analyst")}
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => fillDemo("viewer", "viewer123")}
-          >
-            {t("login.fill_viewer")}
-          </button>
-        </div>
-
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
             <label htmlFor="login-username" className="mb-1.5 block text-xs font-medium text-slate-300">
@@ -87,7 +53,7 @@ export default function LoginModal({ open, onClose, onLogin }) {
               id="login-username"
               type="text"
               className="soc-input"
-              placeholder="admin"
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
@@ -101,7 +67,7 @@ export default function LoginModal({ open, onClose, onLogin }) {
               id="login-password"
               type="password"
               className="soc-input"
-              placeholder="admin123"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required

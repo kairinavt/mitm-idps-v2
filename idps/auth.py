@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections import deque
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -10,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 from typing import Any
 
@@ -200,8 +202,13 @@ def _verify_password(password: str, salt_hex: str, digest_hex: str) -> bool:
     return hmac.compare_digest(candidate, digest_hex)
 
 
+def _password_version(digest_hex: str) -> str:
+    """Short non-reversible fingerprint of a user's password hash for instant token revocation."""
+    return hashlib.sha256(str(digest_hex or "").encode("ascii", errors="ignore")).hexdigest()[:12]
+
+
 class RBACManager:
-    """Issues and validates signed Bearer tokens with roles and per-member permissions."""
+    """Issues and validates signed Bearer tokens with roles, per-member permissions, and login lockout."""
 
     def __init__(
         self,
@@ -211,14 +218,81 @@ class RBACManager:
         users: dict[str, tuple[str, str]] | None = None,
         storage: Any = None,
         strict_reads: bool = False,
+        max_failed_logins: int = 5,
+        failed_window_seconds: float = 300.0,
+        lockout_seconds: float = 60.0,
     ) -> None:
         self.enforce = bool(enforce)
         self.strict_reads = bool(strict_reads)
         self.storage = storage
         self.token_ttl_seconds = max(60, int(token_ttl_seconds))
+        self.max_failed_logins = max(1, int(max_failed_logins))
+        self.failed_window_seconds = max(10.0, float(failed_window_seconds))
+        self.lockout_seconds = max(5.0, float(lockout_seconds))
+        self._rate_lock = threading.RLock()
+        self._failed_logins: dict[tuple[str, str], deque[float]] = {}
+        self._lockouts: dict[tuple[str, str], float] = {}
         self._secret = self._resolve_secret(secret)
         self._accounts: dict[str, dict[str, Any]] = {}
         self._init_users(users)
+
+    def _prune_login_trackers(self, now: float) -> None:
+        if len(self._lockouts) > 4096:
+            expired = [k for k, until in self._lockouts.items() if until <= now]
+            for k in expired:
+                self._lockouts.pop(k, None)
+        if len(self._failed_logins) > 4096:
+            cutoff = now - self.failed_window_seconds
+            stale = [k for k, dq in self._failed_logins.items() if not dq or dq[-1] < cutoff]
+            for k in stale:
+                self._failed_logins.pop(k, None)
+
+    def check_login_lockout(
+        self,
+        username: str,
+        client_id: str = "default",
+        now: float | None = None,
+    ) -> int:
+        """Return remaining lockout seconds for (client_id, username), or 0 if allowed."""
+        key = (str(client_id or "default").strip().lower(), str(username or "").strip().lower())
+        ts = float(now if now is not None else time.monotonic())
+        with self._rate_lock:
+            until = self._lockouts.get(key)
+            if until is None:
+                return 0
+            if ts >= until:
+                self._lockouts.pop(key, None)
+                return 0
+            return max(1, int(round(until - ts)))
+
+    def record_login_failure(
+        self,
+        username: str,
+        client_id: str = "default",
+        now: float | None = None,
+    ) -> int:
+        """Record a failed login attempt and return lockout seconds if threshold was reached."""
+        key = (str(client_id or "default").strip().lower(), str(username or "").strip().lower())
+        ts = float(now if now is not None else time.monotonic())
+        cutoff = ts - self.failed_window_seconds
+        with self._rate_lock:
+            self._prune_login_trackers(ts)
+            dq = self._failed_logins.setdefault(key, deque())
+            dq.append(ts)
+            while dq and dq[0] < cutoff:
+                dq.popleft()
+            if len(dq) >= self.max_failed_logins:
+                self._lockouts[key] = ts + self.lockout_seconds
+                dq.clear()
+                return int(round(self.lockout_seconds))
+            return 0
+
+    def clear_login_failures(self, username: str, client_id: str = "default") -> None:
+        """Clear failed-login history upon successful authentication."""
+        key = (str(client_id or "default").strip().lower(), str(username or "").strip().lower())
+        with self._rate_lock:
+            self._failed_logins.pop(key, None)
+            self._lockouts.pop(key, None)
 
     def _resolve_secret(self, explicit_secret: bytes | None) -> bytes:
         if explicit_secret is not None:
@@ -508,6 +582,7 @@ class RBACManager:
             "sub": account["username"],
             "role": account["role"],
             "exp": exp_ts,
+            "pv": _password_version(account["digest"]),
         }
         payload_b64 = base64.urlsafe_b64encode(
             json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -525,7 +600,7 @@ class RBACManager:
         }
 
     def verify_token(self, token: str) -> dict[str, Any] | None:
-        """Verify HMAC signature & expiry of a token and return user dict or None."""
+        """Verify HMAC signature, expiry, account existence, and password version of a token."""
         if not token or "." not in token:
             return None
         try:
@@ -543,7 +618,16 @@ class RBACManager:
                 return None
             sub = str(data["sub"]).lower()
             acc = self._get_account(sub)
-            role = str(acc["role"] if acc else data.get("role", "")).upper()
+            if acc is None:
+                # Account was deleted -> immediately revoke token
+                return None
+            token_pv = data.get("pv")
+            if token_pv is not None and not hmac.compare_digest(
+                str(token_pv), _password_version(acc["digest"])
+            ):
+                # Password was changed -> immediately revoke old/stolen tokens
+                return None
+            role = str(acc["role"]).upper()
             if role not in VALID_ROLES:
                 return None
             return {

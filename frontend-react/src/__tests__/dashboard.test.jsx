@@ -8,6 +8,7 @@ import TopBar from "../components/TopBar";
 import LoginModal from "../components/LoginModal";
 import TicketsTab from "../components/TicketsTab";
 import AlertsTab from "../components/AlertsTab";
+import AlgorithmsTab from "../components/AlgorithmsTab";
 import AdminSettingsTab from "../components/AdminSettingsTab";
 import ProfileTab from "../components/ProfileTab";
 import TicketManagementTab from "../components/TicketManagementTab";
@@ -66,15 +67,20 @@ describe("MitM IDPS React Dashboard UI/UX", () => {
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
   });
 
-  it("fills demo credentials and submits RBAC login in LoginModal", () => {
+  it("submits RBAC credentials in LoginModal without demo quick-fill buttons", () => {
     const onLogin = vi.fn().mockResolvedValue(true);
     renderWithProviders(
       <LoginModal open={true} onClose={vi.fn()} onLogin={onLogin} />
     );
 
-    fireEvent.click(screen.getByText("Fill Admin"));
+    expect(screen.queryByText("Fill Admin")).not.toBeInTheDocument();
+    expect(screen.queryByText("Fill Analyst")).not.toBeInTheDocument();
+    expect(screen.queryByText("Fill Viewer")).not.toBeInTheDocument();
+
     const userInput = document.getElementById("login-username");
     const passInput = document.getElementById("login-password");
+    fireEvent.change(userInput, { target: { value: "admin" } });
+    fireEvent.change(passInput, { target: { value: "admin123" } });
     expect(userInput.value).toBe("admin");
     expect(passInput.value).toBe("admin123");
 
@@ -744,5 +750,172 @@ describe("MitM IDPS React Dashboard UI/UX", () => {
     expect(onAfterReplay).toHaveBeenCalledTimes(1);
     uploadSpy.mockRestore();
     jobSpy.mockRestore();
+  });
+
+  it("renders AlgorithmsTab with Training Studio, 3-Tier Policy, Evaluation metrics, and ADMIN gates", async () => {
+    const sampleAnalytics = {
+      summary: {
+        rf_alerts: 3,
+        iforest_alerts: 1,
+        rf_accuracy: 0.962,
+        rf_macro_f1: 0.959,
+        rf_cv_f1: 0.954,
+        roc_auc_macro: 0.992,
+        custom_samples: 12,
+        ml_backend: "scikit-learn",
+        max_threat_score: 88.5,
+        auto_prevent_enabled: true,
+      },
+      model: {
+        backend: "scikit-learn",
+        model_type: "Hybrid RandomForestClassifier + IsolationForest",
+        n_estimators: 100,
+        max_depth: 12,
+        train_samples: 1200,
+        test_samples: 300,
+        rf_alerts_emitted: 3,
+        iforest_alerts_emitted: 1,
+        metrics: {
+          accuracy: 0.962,
+          macro_precision: 0.964,
+          macro_recall: 0.961,
+          macro_f1: 0.959,
+          cv_f1_mean: 0.954,
+          cv_f1_std: 0.008,
+          roc_auc_macro: 0.992,
+        },
+        feature_importance: [
+          { feature: "arp_ratio", importance: 0.24 },
+          { feature: "pps", importance: 0.19 },
+        ],
+        confusion_matrix: {
+          labels: ["BENIGN", "ARP_SPOOF_MITM"],
+          matrix: [
+            [60, 0],
+            [2, 58],
+          ],
+        },
+      },
+      dataset: {
+        total_samples: 12,
+        by_class: {
+          BENIGN: 6,
+          ARP_SPOOF_MITM: 6,
+          PORT_SCAN: 0,
+          TRAFFIC_FLOOD: 0,
+          DNS_ANOMALY: 0,
+        },
+        sources: [{ source: "arp.pcap", count: 12 }],
+      },
+      ml_policy: {
+        enabled: true,
+        auto_prevent: true,
+        alert_confidence: 0.55,
+        quarantine_confidence: 0.75,
+        block_confidence: 0.90,
+        quarantine_ttl_seconds: 120,
+      },
+      mac_profiles: [
+        {
+          mac: "02:42:0a:0a:00:20",
+          packets: 42,
+          threat_score: 88.5,
+          risk_level: "CRITICAL",
+          iforest_max_score: 0.742,
+          rf_predicted_class: "ARP_SPOOF_MITM",
+          rf_confidence: 0.94,
+          last_action: "BLOCKED (94%)",
+        },
+      ],
+    };
+
+    const onRetrainMl = vi.fn().mockResolvedValue(undefined);
+    const onSaveMlPolicy = vi.fn().mockResolvedValue(undefined);
+    const onClearMlDataset = vi.fn().mockResolvedValue(undefined);
+    const onRefreshAnalytics = vi.fn();
+
+    const { rerender } = renderWithProviders(
+      <AlgorithmsTab
+        analytics={sampleAnalytics}
+        canAdmin={false}
+        onRefreshAnalytics={onRefreshAnalytics}
+        onRetrainMl={onRetrainMl}
+        onSaveMlPolicy={onSaveMlPolicy}
+        onUploadMlPcap={vi.fn()}
+        onUploadMlCsv={vi.fn()}
+        onClearMlDataset={onClearMlDataset}
+        onQuickBlockMac={vi.fn()}
+        onOpenTicket={vi.fn()}
+      />
+    );
+
+    expect(document.getElementById("ml-train-panel")).toBeInTheDocument();
+    expect(document.getElementById("ml-policy-panel")).toBeInTheDocument();
+    expect(document.getElementById("ml-rf-panel")).toBeInTheDocument();
+    expect(document.getElementById("ml-feature-importance")).toBeInTheDocument();
+    expect(document.getElementById("ml-confusion-matrix")).toBeInTheDocument();
+    expect(document.getElementById("algo-mac-tbody")).toHaveTextContent("02:42:0a:0a:00:20");
+    expect(document.getElementById("algo-mac-tbody")).toHaveTextContent("ARP_SPOOF_MITM");
+    expect(document.getElementById("algo-mac-tbody")).toHaveTextContent("88.5");
+    expect(document.getElementById("btn-ml-retrain")).toBeDisabled();
+    expect(document.getElementById("btn-ml-autotune")).toBeDisabled();
+    expect(document.getElementById("btn-ml-policy-save")).toBeDisabled();
+    expect(document.getElementById("btn-ml-clear-data")).toBeDisabled();
+
+    rerender(
+      <I18nProvider>
+        <ThemeProvider>
+          <AlgorithmsTab
+            analytics={sampleAnalytics}
+            canAdmin={true}
+            onRefreshAnalytics={onRefreshAnalytics}
+            onRetrainMl={onRetrainMl}
+            onSaveMlPolicy={onSaveMlPolicy}
+            onUploadMlPcap={vi.fn()}
+            onUploadMlCsv={vi.fn()}
+            onClearMlDataset={onClearMlDataset}
+            onQuickBlockMac={vi.fn()}
+            onOpenTicket={vi.fn()}
+          />
+        </ThemeProvider>
+      </I18nProvider>
+    );
+
+    const retrainBtn = document.getElementById("btn-ml-retrain");
+    expect(retrainBtn).toBeEnabled();
+    fireEvent.click(retrainBtn);
+    await waitFor(() => expect(onRetrainMl).toHaveBeenCalledTimes(1));
+
+    const autoTuneBtn = document.getElementById("btn-ml-autotune");
+    expect(autoTuneBtn).toBeEnabled();
+    fireEvent.click(autoTuneBtn);
+    await waitFor(() =>
+      expect(onRetrainMl).toHaveBeenLastCalledWith({
+        include_synthetic: true,
+        tune_hyperparameters: true,
+      })
+    );
+
+    const savePolicyBtn = document.getElementById("btn-ml-policy-save");
+    expect(savePolicyBtn).toBeEnabled();
+    fireEvent.click(savePolicyBtn);
+    await waitFor(() =>
+      expect(onSaveMlPolicy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          enabled: true,
+          auto_prevent: true,
+          alert_confidence: 0.55,
+          quarantine_confidence: 0.75,
+          block_confidence: 0.90,
+          quarantine_ttl_seconds: 120,
+        })
+      )
+    );
+
+    fireEvent.click(document.getElementById("btn-ml-clear-data"));
+    expect(onClearMlDataset).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(document.getElementById("btn-analytics-refresh"));
+    expect(onRefreshAnalytics).toHaveBeenCalledTimes(1);
   });
 });

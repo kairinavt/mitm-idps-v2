@@ -88,6 +88,7 @@ class TestIDPSApiAndEngine(unittest.TestCase):
             db_path=self.db_path,
             dry_run=True,
             persist_baseline=False,
+            ml_artifacts_dir=Path(self.tmp.name) / "ml_artifacts",
         )
         self.app = create_app(engine=self.engine)
         self.client = TestClient(self.app)
@@ -1488,6 +1489,295 @@ class TestIDPSApiAndEngine(unittest.TestCase):
 
         after_tmp_count = len(list(Path(tempfile.gettempdir()).glob("idps_upload_*.pcap")))
         self.assertEqual(after_tmp_count, before_tmp_count)
+
+    def test_analytics_and_ml_retrain_endpoints(self) -> None:
+        app = create_app(engine=self.engine, enforce_rbac=True, strict_reads=True)
+        with TestClient(app) as client:
+            ad_tok = client.post(
+                "/api/auth/login",
+                json={"username": "admin", "password": "admin123"},
+            ).json()["token"]
+            an_tok = client.post(
+                "/api/auth/login",
+                json={"username": "analyst", "password": "analyst123"},
+            ).json()["token"]
+            vw_tok = client.post(
+                "/api/auth/login",
+                json={"username": "viewer", "password": "viewer123"},
+            ).json()["token"]
+
+            ad_hdr = {"Authorization": f"Bearer {ad_tok}"}
+            an_hdr = {"Authorization": f"Bearer {an_tok}"}
+            vw_hdr = {"Authorization": f"Bearer {vw_tok}"}
+
+            # Strict read enforcement
+            self.assertEqual(client.get("/api/analytics").status_code, 401)
+            r_get = client.get("/api/analytics", headers=vw_hdr)
+            self.assertEqual(r_get.status_code, 200)
+            body = r_get.json()
+            for key in ("summary", "model", "dataset", "ml_policy", "mac_profiles"):
+                self.assertIn(key, body)
+            self.assertGreaterEqual(body["model"]["metrics"]["accuracy"], 0.85)
+            self.assertGreaterEqual(body["model"]["metrics"]["cv_f1_mean"], 0.80)
+            self.assertGreaterEqual(body["model"]["metrics"]["roc_auc_macro"], 0.90)
+            self.assertTrue(len(body["model"]["feature_importance"]) > 0)
+            self.assertEqual(len(body["model"]["confusion_matrix"]["matrix"]), 5)
+
+            # ML prevention policy GET/PUT + RBAC + validation
+            self.assertEqual(client.get("/api/ml/policy").status_code, 401)
+            self.assertEqual(client.get("/api/ml/policy", headers=vw_hdr).status_code, 200)
+            self.assertEqual(
+                client.put("/api/ml/policy", headers=an_hdr, json={"enabled": True}).status_code,
+                403,
+            )
+            self.assertEqual(
+                client.put(
+                    "/api/ml/policy",
+                    headers=ad_hdr,
+                    json={"alert_confidence": 0.9, "quarantine_confidence": 0.7},
+                ).status_code,
+                400,
+            )
+            r_pol = client.put(
+                "/api/ml/policy",
+                headers=ad_hdr,
+                json={
+                    "enabled": True,
+                    "auto_prevent": True,
+                    "alert_confidence": 0.55,
+                    "quarantine_confidence": 0.78,
+                    "block_confidence": 0.92,
+                    "quarantine_ttl_seconds": 180,
+                },
+            )
+            self.assertEqual(r_pol.status_code, 200)
+            self.assertEqual(r_pol.json()["quarantine_ttl_seconds"], 180)
+
+            # Custom dataset upload (PCAP + CSV) gated by ADMIN
+            import base64
+            from scapy.all import ARP as ScapyARP, Ether as ScapyEther, wrpcap as scapy_wrpcap
+
+            sample_pcap = Path(self.tmp.name) / "ml_upload.pcap"
+            pkts = []
+            for idx in range(12):
+                p = ScapyEther(src="00:07:0d:af:f4:54", dst="ff:ff:ff:ff:ff:ff") / ScapyARP(
+                    op=2,
+                    hwsrc="00:07:0d:af:f4:54",
+                    psrc=f"10.10.0.{(idx % 3) + 10}",
+                    hwdst="ff:ff:ff:ff:ff:ff",
+                    pdst=f"10.10.1.{(idx % 8) + 1}",
+                )
+                p.time = 1000.0 + idx * 0.02
+                pkts.append(p)
+            scapy_wrpcap(str(sample_pcap), pkts)
+            pcap_b64 = base64.b64encode(sample_pcap.read_bytes()).decode("ascii")
+
+            self.assertEqual(
+                client.post(
+                    "/api/ml/dataset/pcap",
+                    headers=an_hdr,
+                    json={"label": "ARP_SPOOF_MITM", "filename": "ml_upload.pcap", "pcap_base64": pcap_b64},
+                ).status_code,
+                403,
+            )
+            r_pcap = client.post(
+                "/api/ml/dataset/pcap",
+                headers=ad_hdr,
+                json={
+                    "label": "ARP_SPOOF_MITM",
+                    "filename": "ml_upload.pcap",
+                    "pcap_base64": pcap_b64,
+                    "retrain": False,
+                },
+            )
+            self.assertEqual(r_pcap.status_code, 200)
+            self.assertGreaterEqual(r_pcap.json()["added_samples"], 1)
+
+            from ml_features import ML_FEATURE_NAMES
+            csv_payload = (
+                "label," + ",".join(ML_FEATURE_NAMES) + "\n"
+                "RECON_PORT_SCAN,40.0,0.0,0.0,0.0,6.0,22.0,60.0,25.0,2.4,0.0\n"
+            )
+            r_csv = client.post(
+                "/api/ml/dataset/csv",
+                headers=ad_hdr,
+                json={"filename": "scan.csv", "csv_text": csv_payload, "retrain": True},
+            )
+            self.assertEqual(r_csv.status_code, 200)
+            self.assertEqual(r_csv.json()["added_samples"], 1)
+            self.assertGreaterEqual(r_csv.json()["dataset"]["total_samples"], 2)
+
+            # Retrain gated by can_manage_baseline (ADMIN only by default)
+            self.assertEqual(client.post("/api/ml/retrain", headers=vw_hdr).status_code, 403)
+            self.assertEqual(client.post("/api/ml/retrain", headers=an_hdr).status_code, 403)
+
+            r_retrain = client.post(
+                "/api/ml/retrain",
+                headers=ad_hdr,
+                json={"n_estimators": 50, "max_depth": 10, "include_synthetic": True},
+            )
+            self.assertEqual(r_retrain.status_code, 200)
+            self.assertEqual(r_retrain.json()["model"]["n_estimators"], 50)
+
+            # Delete custom dataset gated by ADMIN
+            self.assertEqual(client.delete("/api/ml/dataset", headers=an_hdr).status_code, 403)
+            r_del = client.delete("/api/ml/dataset", headers=ad_hdr)
+            self.assertEqual(r_del.status_code, 200)
+            self.assertEqual(r_del.json()["dataset"]["total_samples"], 0)
+
+            r_audit = client.get("/api/audit", headers=vw_hdr)
+            self.assertEqual(r_audit.status_code, 200)
+            actions = {row.get("action") for row in r_audit.json()["logs"]}
+            self.assertIn("ML_RETRAIN", actions)
+            self.assertIn("ML_POLICY_UPDATE", actions)
+            self.assertIn("ML_DATASET_ADD", actions)
+            self.assertIn("ML_DATASET_CLEAR", actions)
+
+    def test_security_hardening_revocation_lockout_chat_rbac_and_headers(self) -> None:
+        app = create_app(engine=self.engine, enforce_rbac=True, strict_reads=True)
+        with TestClient(app) as client:
+            # 1) HTTP security headers
+            r_status = client.get("/api/status")
+            self.assertEqual(r_status.status_code, 200)
+            self.assertEqual(r_status.headers.get("x-content-type-options"), "nosniff")
+            self.assertEqual(r_status.headers.get("x-frame-options"), "DENY")
+            self.assertEqual(r_status.headers.get("referrer-policy"), "no-referrer")
+
+            ad_tok = client.post(
+                "/api/auth/login",
+                json={"username": "admin", "password": "admin123"},
+            ).json()["token"]
+            ad_hdr = {"Authorization": f"Bearer {ad_tok}"}
+
+            # 2) Create temporary user, issue token, then delete user -> token must be immediately revoked
+            r_new = client.post(
+                "/api/auth/users",
+                headers=ad_hdr,
+                json={
+                    "username": "temp_op",
+                    "password": "temp_password1",
+                    "role": "ANALYST",
+                    "permissions": {
+                        "can_send_messages": True,
+                        "can_change_ticket_status": False,
+                        "can_firewall_commands": False,
+                    },
+                },
+            )
+            self.assertEqual(r_new.status_code, 200)
+            op_tok = client.post(
+                "/api/auth/login",
+                json={"username": "temp_op", "password": "temp_password1"},
+            ).json()["token"]
+            op_hdr = {"Authorization": f"Bearer {op_tok}"}
+
+            # 3) Chat role spoofing blocked + /close & /status require can_change_ticket_status
+            tid = client.post(
+                "/api/tickets",
+                headers=ad_hdr,
+                json={"attacker_mac": "de:ad:be:ef:00:55", "title": "RBAC Chat Hardening"},
+            ).json()["id"]
+
+            r_spoof = client.post(
+                f"/api/tickets/{tid}/messages",
+                headers=op_hdr,
+                json={"sender_name": "temp_op", "sender_role": "ADMIN", "message": "Trying to spoof ADMIN"},
+            )
+            self.assertEqual(r_spoof.status_code, 201)
+            self.assertEqual(r_spoof.json()["sender_role"], "ANALYST")
+
+            self.assertEqual(
+                client.post(
+                    f"/api/tickets/{tid}/messages",
+                    headers=op_hdr,
+                    json={"sender_name": "temp_op", "sender_role": "ANALYST", "message": "/close"},
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                client.post(
+                    f"/api/tickets/{tid}/messages",
+                    headers=op_hdr,
+                    json={"sender_name": "temp_op", "sender_role": "ANALYST", "message": "/status CLOSED"},
+                ).status_code,
+                403,
+            )
+
+            # 4) Password change revokes old token immediately and returns a working fresh token
+            r_pw = client.post(
+                "/api/auth/change-password",
+                headers=op_hdr,
+                json={"current_password": "temp_password1", "new_password": "temp_password2"},
+            )
+            self.assertEqual(r_pw.status_code, 200)
+            new_tok = r_pw.json().get("token")
+            self.assertTrue(new_tok)
+            self.assertEqual(client.get("/api/alerts", headers=op_hdr).status_code, 401)
+            self.assertEqual(
+                client.get("/api/alerts", headers={"Authorization": f"Bearer {new_tok}"}).status_code,
+                200,
+            )
+
+            # 5) Deleting user immediately revokes even the fresh token
+            self.assertEqual(
+                client.delete("/api/auth/users/temp_op", headers=ad_hdr).status_code,
+                200,
+            )
+            self.assertEqual(
+                client.get("/api/alerts", headers={"Authorization": f"Bearer {new_tok}"}).status_code,
+                401,
+            )
+
+            # 6) Brute-force login lockout triggers HTTP 429 on 5th consecutive failed attempt
+            for attempt in range(4):
+                r_bad = client.post(
+                    "/api/auth/login",
+                    json={"username": "viewer", "password": f"wrong_{attempt}"},
+                )
+                self.assertEqual(r_bad.status_code, 401)
+            r_lock = client.post(
+                "/api/auth/login",
+                json={"username": "viewer", "password": "wrong_final"},
+            )
+            self.assertEqual(r_lock.status_code, 429)
+            self.assertIn("retry-after", r_lock.headers)
+
+            # 7) Webhook SSRF protection rejects loopback, cloud metadata, and private internal hosts
+            for ssrf_url in (
+                "http://127.0.0.1:8000/api/status",
+                "http://localhost:5432/",
+                "http://169.254.169.254/latest/meta-data/",
+                "http://10.10.0.30:8000/api/status",
+                "http://mitm_postgres:5432/",
+            ):
+                r_ssrf = client.put(
+                    "/api/notifications",
+                    headers=ad_hdr,
+                    json={"enabled": True, "webhook_url": ssrf_url, "min_severity": "HIGH"},
+                )
+                self.assertEqual(r_ssrf.status_code, 400, f"Expected SSRF rejection for {ssrf_url}")
+
+            # 8) Disk-backed PCAP retention prunes old alert_*.pcap files across restarts
+            import os
+            import tempfile
+            import time
+            from pathlib import Path
+            from pcap_store import PcapEvidenceStore
+
+            with tempfile.TemporaryDirectory() as tmp_pcap_root:
+                pcap_dir = Path(tmp_pcap_root) / "retention_pcaps"
+                pcap_dir.mkdir(parents=True, exist_ok=True)
+                base_mtime = time.time() - 100
+                for idx in range(12):
+                    fp = pcap_dir / f"alert_old_{idx:02d}.pcap"
+                    fp.write_bytes(b"dummy")
+                    os.utime(fp, (base_mtime + idx, base_mtime + idx))
+                store = PcapEvidenceStore(max_alert_entries=5, storage_dir=pcap_dir)
+                remaining = sorted(p.name for p in pcap_dir.glob("alert_*.pcap"))
+                self.assertEqual(len(remaining), 5)
+                self.assertEqual(remaining[0], "alert_old_07.pcap")
+                self.assertEqual(remaining[-1], "alert_old_11.pcap")
+                self.assertEqual(store.prune_disk_alert_pcaps(), 0)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import LoginModal from "./components/LoginModal";
 import ToastContainer from "./components/ToastContainer";
 
 const AlertsTab = lazy(() => import("./components/AlertsTab"));
+const AlgorithmsTab = lazy(() => import("./components/AlgorithmsTab"));
 const TicketsTab = lazy(() => import("./components/TicketsTab"));
 const DefenseTab = lazy(() => import("./components/DefenseTab"));
 const LogsTab = lazy(() => import("./components/LogsTab"));
@@ -36,6 +37,7 @@ function DashboardShell() {
   const [blockedMacs, setBlockedMacs] = useState([]);
   const [baseline, setBaseline] = useState(null);
   const [hosts, setHosts] = useState([]);
+  const [analytics, setAnalytics] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [notifications, setNotifications] = useState(null);
 
@@ -87,6 +89,8 @@ function DashboardShell() {
   const canSendMessages = !enforceRbac || (!isMuted && Boolean(perms.can_send_messages ?? canAnalyze));
 
   const wsRef = useRef(null);
+  const tRef = useRef(t);
+  tRef.current = t;
   const soundEnabledRef = useRef(soundEnabled);
   const selectedTicketIdRef = useRef(selectedTicketId);
   const selectedGroupIdRef = useRef(selectedGroupId);
@@ -294,9 +298,24 @@ function DashboardShell() {
     }
   }, [addToast, selectGroup]);
 
+  const refreshAnalytics = useCallback(async () => {
+    try {
+      const data = await api.getAnalytics();
+      if (data) setAnalytics(data);
+    } catch (_) {
+      // Non-critical telemetry poll
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "algorithms") {
+      refreshAnalytics();
+    }
+  }, [activeTab, refreshAnalytics]);
+
   const refreshAll = useCallback(async () => {
     try {
-      const [st, alertsData, blockedData, baseData, ticketsData, hostsData, auditData, notifyData, groupsData, usersData, assigneesData] =
+      const [st, alertsData, blockedData, baseData, ticketsData, hostsData, auditData, notifyData, groupsData, usersData, assigneesData, analyticsData] =
         await Promise.all([
           api.getStatus(),
           api.getAlerts({ limit: 100 }),
@@ -309,6 +328,7 @@ function DashboardShell() {
           api.getGroups().catch(() => ({ groups: [] })),
           api.getUsers().catch(() => null),
           api.getAssignees().catch(() => null),
+          api.getAnalytics().catch(() => null),
         ]);
       setStatus(st);
       pushMetricPoint(st);
@@ -316,6 +336,7 @@ function DashboardShell() {
       setBlockedMacs(blockedData.blocked || []);
       setBaseline(baseData);
       setHosts(hostsData.hosts || []);
+      if (analyticsData) setAnalytics(analyticsData);
       setAuditLogs(auditData.logs || []);
       if (notifyData) setNotifications(notifyData);
       if (usersData && usersData.users) setUsers(usersData.users);
@@ -373,13 +394,24 @@ function DashboardShell() {
           setStatus(msg.data);
           pushMetricPoint(msg.data);
         } else if (msg.event === "alert" && msg.data) {
-          if (msg.data.severity === "CRITICAL") {
+          const isAutoBlocked = msg.data.action_taken === "BLOCKED_BY_IPTABLES";
+          if (msg.data.severity === "CRITICAL" || isAutoBlocked) {
             playChime();
+          }
+          if (isAutoBlocked && msg.data.source_mac) {
+            addToast(
+              tRef.current("toast.ips_auto_blocked", {
+                mac: msg.data.source_mac,
+                type: msg.data.type,
+              }),
+              "error"
+            );
           }
           setAlerts((prev) =>
             [msg.data, ...prev.filter((a) => a.id !== msg.data.id)].slice(0, 100)
           );
           refreshDefense();
+          refreshAnalytics();
         } else if (msg.event === "ticket_update" && msg.data) {
           upsertTicket(msg.data);
         } else if (msg.event === "ticket_message" && msg.data) {
@@ -408,8 +440,22 @@ function DashboardShell() {
 
   const handleQuickBlockMac = async (mac) => {
     try {
-      await api.blockMac(mac, "Blocked from Dashboard");
-      addToast(t("toast.blocked_mac", { mac }), "success");
+      const res = await api.blockMac(mac, "Blocked from Dashboard");
+      if (res?.action === "ALREADY_BLOCKED") {
+        addToast(t("toast.already_blocked_mac", { mac }), "info");
+      } else {
+        addToast(t("toast.blocked_mac", { mac }), "success");
+      }
+      await refreshAll();
+    } catch (err) {
+      addToast(err.message, "error");
+    }
+  };
+
+  const handleQuickUnblockMac = async (mac) => {
+    try {
+      await api.unblockMac(mac);
+      addToast(t("toast.unblocked_mac", { mac }), "success");
       await refreshAll();
     } catch (err) {
       addToast(err.message, "error");
@@ -419,6 +465,14 @@ function DashboardShell() {
   const handleQuickWhitelist = async (ip, mac) => {
     if (!ip || !mac) {
       addToast(t("toast.whitelist_missing"), "error");
+      return;
+    }
+    const cleanMac = String(mac).trim().toLowerCase();
+    const isCurrentlyBlocked =
+      (status?.blocked_macs || []).some((m) => String(m).toLowerCase() === cleanMac) ||
+      (blockedMacs || []).some((b) => String(b.mac).toLowerCase() === cleanMac);
+    if (isCurrentlyBlocked) {
+      addToast(t("toast.cannot_trust_blocked", { mac: cleanMac }), "error");
       return;
     }
     try {
@@ -454,6 +508,65 @@ function DashboardShell() {
       }
       addToast(t("toast.all_resolved"), "success");
       await refreshAll();
+    } catch (err) {
+      addToast(err.message, "error");
+    }
+  };
+
+  const handleRetrainMl = async (payload = {}) => {
+    try {
+      const updated = await api.retrainMl(payload);
+      if (updated) setAnalytics(updated);
+      addToast(
+        t("algo.retrain_ok", {
+          samples: updated?.model?.train_samples ?? 0,
+        }),
+        "success"
+      );
+    } catch (err) {
+      addToast(err.message, "error");
+    }
+  };
+
+  const handleSaveMlPolicy = async (payload) => {
+    try {
+      const updated = await api.updateMlPolicy(payload);
+      setAnalytics((prev) => (prev ? { ...prev, ml_policy: updated } : prev));
+      addToast(t("algo.policy_saved"), "success");
+      await refreshAnalytics();
+    } catch (err) {
+      addToast(err.message, "error");
+    }
+  };
+
+  const handleUploadMlPcap = async (payload) => {
+    try {
+      const res = await api.uploadMlPcapDataset(payload);
+      if (res?.analytics) setAnalytics(res.analytics);
+      addToast(
+        t("algo.pcap_added", { count: res?.added_samples ?? 0, label: res?.label || payload.label }),
+        "success"
+      );
+    } catch (err) {
+      addToast(err.message, "error");
+    }
+  };
+
+  const handleUploadMlCsv = async (payload) => {
+    try {
+      const res = await api.uploadMlCsvDataset(payload);
+      if (res?.analytics) setAnalytics(res.analytics);
+      addToast(t("algo.csv_added", { count: res?.added_samples ?? 0 }), "success");
+    } catch (err) {
+      addToast(err.message, "error");
+    }
+  };
+
+  const handleClearMlDataset = async () => {
+    try {
+      const res = await api.clearMlDataset(true);
+      if (res?.analytics) setAnalytics(res.analytics);
+      addToast(t("algo.data_cleared", { count: res?.removed_samples ?? 0 }), "info");
     } catch (err) {
       addToast(err.message, "error");
     }
@@ -607,6 +720,7 @@ function DashboardShell() {
                 baseline={baseline}
                 canAdmin={canFirewall}
                 onQuickBlockMac={handleQuickBlockMac}
+                onQuickUnblockMac={handleQuickUnblockMac}
                 onTrustHost={handleQuickWhitelist}
                 onOpenTicket={handleOpenTicketForMac}
               />
@@ -615,15 +729,32 @@ function DashboardShell() {
             {activeTab === "alerts" && (
               <AlertsTab
                 alerts={alerts}
+                blockedMacs={status?.blocked_macs || []}
                 canAdmin={canFirewall}
                 canAnalyze={canResolveAlerts}
                 onQuickBlockMac={handleQuickBlockMac}
+                onQuickUnblockMac={handleQuickUnblockMac}
                 onQuickWhitelist={handleQuickWhitelist}
                 onResolveAlert={handleResolveAlert}
                 onOpenTicket={handleOpenTicketForMac}
                 onInspectAlert={setInspectedAlert}
                 onAfterReplay={refreshAll}
                 onToast={addToast}
+              />
+            )}
+
+            {activeTab === "algorithms" && (
+              <AlgorithmsTab
+                analytics={analytics}
+                canAdmin={canManageBaseline || canFirewall}
+                onRefreshAnalytics={refreshAnalytics}
+                onRetrainMl={handleRetrainMl}
+                onSaveMlPolicy={handleSaveMlPolicy}
+                onUploadMlPcap={handleUploadMlPcap}
+                onUploadMlCsv={handleUploadMlCsv}
+                onClearMlDataset={handleClearMlDataset}
+                onQuickBlockMac={handleQuickBlockMac}
+                onOpenTicket={handleOpenTicketForMac}
               />
             )}
 
@@ -666,12 +797,14 @@ function DashboardShell() {
                 authRole={authUser?.role}
                 authProfile={authUser?.profile}
                 assignees={assignees}
+                blockedMacs={status?.blocked_macs || []}
                 canAdmin={canFirewall}
                 canAnalyze={canSendMessages}
                 canSendMessages={canSendMessages}
                 isMuted={isMuted}
                 onChangeIdentity={handleIdentityChange}
                 onQuickBlockMac={handleQuickBlockMac}
+                onQuickUnblockMac={handleQuickUnblockMac}
                 onRefreshAfterCommand={refreshDefense}
                 onToast={addToast}
               />

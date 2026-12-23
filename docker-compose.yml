@@ -26,6 +26,7 @@ services:
       dockerfile: docker/Dockerfile.nettools
     container_name: mitm_idps
     hostname: idps-monitor
+    restart: unless-stopped
     cap_add:
       - NET_ADMIN
       - NET_RAW
@@ -60,6 +61,7 @@ services:
       dockerfile: docker/Dockerfile.nettools
     container_name: mitm_victim
     hostname: victim
+    restart: unless-stopped
     cap_add:
       - NET_ADMIN
       - NET_RAW
@@ -82,6 +84,7 @@ services:
       dockerfile: docker/Dockerfile.nettools
     container_name: mitm_attacker
     hostname: attacker
+    restart: unless-stopped
     cap_add:
       - NET_ADMIN
       - NET_RAW

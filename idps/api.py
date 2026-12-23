@@ -63,6 +63,40 @@ class MockAlertRequest(BaseModel):
     detail: str | None = None
 
 
+class MLRetrainRequest(BaseModel):
+    n_estimators: int = 100
+    max_depth: int | None = 10
+    min_samples_leaf: int = 1
+    max_features: str | float = "sqrt"
+    iforest_contamination: float = 0.08
+    samples_per_class: int = 350
+    include_synthetic: bool = True
+    reset_custom_data: bool = False
+    tune_hyperparameters: bool = False
+
+
+class MLPolicyRequest(BaseModel):
+    enabled: bool = True
+    auto_prevent: bool = True
+    alert_confidence: float = 0.70
+    quarantine_confidence: float = 0.80
+    block_confidence: float = 0.92
+    quarantine_ttl_seconds: int = 300
+
+
+class MLPcapDatasetRequest(BaseModel):
+    label: str
+    filename: str = "labeled.pcap"
+    pcap_base64: str
+    retrain: bool = True
+
+
+class MLCsvDatasetRequest(BaseModel):
+    filename: str = "dataset.csv"
+    csv_text: str
+    retrain: bool = True
+
+
 class PcapReplayRequest(BaseModel):
     filename: str = "capture.pcap"
     pcap_base64: str
@@ -573,11 +607,46 @@ def create_app(
     app.state.rbac = rbac
     app.state.pcap_jobs = pcap_jobs
 
+    def _safe_filename_token(raw: str) -> str:
+        clean = re.sub(r"[^A-Za-z0-9_.\-]+", "_", str(raw or "").strip()).strip("._")
+        return clean[:80] or "export"
+
+    @app.middleware("http")
+    async def _security_headers_middleware(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        return response
+
     @app.post("/api/auth/login")
-    async def api_auth_login(body: LoginRequest) -> dict[str, Any]:
+    async def api_auth_login(body: LoginRequest, request: Request) -> dict[str, Any]:
+        client_ip = request.client.host if request.client else "unknown"
+        retry_after = rbac.check_login_lockout(body.username, client_id=client_ip)
+        if retry_after > 0:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Too many failed login attempts. Retry after {retry_after}s.",
+                headers={"Retry-After": str(retry_after)},
+            )
         session = rbac.authenticate(body.username, body.password)
         if session is None:
+            locked_sec = rbac.record_login_failure(body.username, client_id=client_ip)
+            if locked_sec > 0:
+                idps_engine.storage.record_audit(
+                    str(body.username or "unknown").strip().lower(),
+                    "ANONYMOUS",
+                    "LOGIN_LOCKOUT",
+                    client_ip,
+                    f"Locked login for {locked_sec}s after {rbac.max_failed_logins} failed attempts",
+                )
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Too many failed login attempts. Retry after {locked_sec}s.",
+                    headers={"Retry-After": str(locked_sec)},
+                )
             raise HTTPException(status_code=401, detail="Invalid username or password")
+        rbac.clear_login_failures(body.username, client_id=client_ip)
         return session
 
     @app.get("/api/auth/me")
@@ -703,14 +772,19 @@ def create_app(
             updated = rbac.change_password(user["username"], body.new_password)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        refreshed = rbac.authenticate(user["username"], body.new_password)
         idps_engine.storage.record_audit(
             user["username"],
             user["role"],
             "CHANGE_PASSWORD",
             user["username"],
-            "Updated account password",
+            "Updated account password (prior session tokens revoked)",
         )
-        return {"updated": True, "username": updated["username"]}
+        return {
+            "updated": True,
+            "username": updated["username"],
+            "token": refreshed["token"] if refreshed else "",
+        }
 
     @app.patch("/api/auth/profile")
     async def api_update_profile(
@@ -1041,6 +1115,132 @@ def create_app(
         await ws_manager.broadcast({"event": "status", "data": result["status"]})
         return result
 
+    @app.get("/api/analytics")
+    async def api_get_analytics(
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> dict[str, Any]:
+        _require_read(authorization)
+        return idps_engine.get_analytics()
+
+    @app.post("/api/ml/retrain")
+    async def api_retrain_ml(
+        body: MLRetrainRequest | None = None,
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> dict[str, Any]:
+        user = _require_perm(authorization, "can_manage_baseline")
+        req = body or MLRetrainRequest()
+        try:
+            analytics = await asyncio.to_thread(
+                idps_engine.retrain_ml_model,
+                n_estimators=req.n_estimators,
+                max_depth=req.max_depth,
+                min_samples_leaf=req.min_samples_leaf,
+                max_features=req.max_features,
+                iforest_contamination=req.iforest_contamination,
+                samples_per_class=req.samples_per_class,
+                include_synthetic=req.include_synthetic,
+                reset_custom_data=req.reset_custom_data,
+                tune_hyperparameters=req.tune_hyperparameters,
+                actor=user["username"],
+                role=user["role"],
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await ws_manager.broadcast({"event": "status", "data": idps_engine.get_status()})
+        return analytics
+
+    @app.get("/api/ml/policy")
+    async def api_get_ml_policy(
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> dict[str, Any]:
+        _require_read(authorization)
+        return idps_engine.get_ml_policy()
+
+    @app.put("/api/ml/policy")
+    async def api_update_ml_policy(
+        body: MLPolicyRequest,
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> dict[str, Any]:
+        user = _require_perm(authorization, "can_manage_baseline")
+        try:
+            updated = idps_engine.update_ml_policy(
+                body.model_dump(),
+                actor=user["username"],
+                role=user["role"],
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await ws_manager.broadcast({"event": "status", "data": idps_engine.get_status()})
+        return updated
+
+    @app.post("/api/ml/dataset/pcap")
+    async def api_upload_ml_pcap_dataset(
+        body: MLPcapDatasetRequest,
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> dict[str, Any]:
+        user = _require_perm(authorization, "can_manage_baseline")
+        raw_b64 = str(body.pcap_base64 or "").strip()
+        if "," in raw_b64 and raw_b64.lower().startswith("data:"):
+            raw_b64 = raw_b64.split(",", 1)[1].strip()
+        if not raw_b64:
+            raise HTTPException(status_code=400, detail="PCAP payload is empty")
+        try:
+            raw_bytes = base64.b64decode(raw_b64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid base64 PCAP payload") from exc
+        if len(raw_bytes) > MAX_PCAP_REPLAY_BYTES:
+            raise HTTPException(status_code=413, detail="PCAP file exceeds 10 MB limit")
+
+        try:
+            res = await asyncio.to_thread(
+                idps_engine.add_ml_pcap_dataset,
+                body.label,
+                raw_bytes,
+                body.filename,
+                retrain=body.retrain,
+                actor=user["username"],
+                role=user["role"],
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await ws_manager.broadcast({"event": "status", "data": idps_engine.get_status()})
+        return res
+
+    @app.post("/api/ml/dataset/csv")
+    async def api_upload_ml_csv_dataset(
+        body: MLCsvDatasetRequest,
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> dict[str, Any]:
+        user = _require_perm(authorization, "can_manage_baseline")
+        try:
+            res = await asyncio.to_thread(
+                idps_engine.add_ml_csv_dataset,
+                body.csv_text,
+                body.filename,
+                retrain=body.retrain,
+                actor=user["username"],
+                role=user["role"],
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await ws_manager.broadcast({"event": "status", "data": idps_engine.get_status()})
+        return res
+
+    @app.delete("/api/ml/dataset")
+    async def api_clear_ml_dataset(
+        retrain: bool = Query(default=True),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> dict[str, Any]:
+        user = _require_perm(authorization, "can_manage_baseline")
+        res = await asyncio.to_thread(
+            idps_engine.clear_ml_dataset,
+            retrain=retrain,
+            actor=user["username"],
+            role=user["role"],
+        )
+        await ws_manager.broadcast({"event": "status", "data": idps_engine.get_status()})
+        return res
+
     @app.post("/api/pcap/replay/upload", status_code=202)
     async def api_pcap_replay_upload(
         request: Request,
@@ -1332,13 +1532,17 @@ def create_app(
     ) -> dict[str, Any]:
         user = _require_perm(authorization, "can_send_messages", deny_muted=True)
         is_fw_cmd = IDPSEngine.is_firewall_slash_command(body.message)
+        is_status_cmd = IDPSEngine.is_status_slash_command(body.message)
         if is_fw_cmd and rbac.enforce and not user.get("permissions", {}).get("can_firewall_commands", False):
             raise HTTPException(status_code=403, detail="Firewall chat commands (/block, /unblock) require firewall permission")
+        if is_status_cmd and rbac.enforce and not user.get("permissions", {}).get("can_change_ticket_status", False):
+            raise HTTPException(status_code=403, detail="Ticket status chat commands (/status, /close) require ticket status permission")
+        effective_role = user["role"] if rbac.enforce else body.sender_role
         try:
             saved = idps_engine.post_ticket_message(
                 ticket_id=ticket_id,
                 sender_name=body.sender_name,
-                sender_role=body.sender_role,
+                sender_role=effective_role,
                 message=body.message,
             )
         except KeyError as exc:
@@ -1513,11 +1717,12 @@ def create_app(
             elif user["role"] not in grp.get("allowed_roles", []):
                 raise HTTPException(status_code=403, detail="Your role is not permitted in this message group")
 
+        effective_role = user["role"] if rbac.enforce else body.sender_role
         try:
             return idps_engine.post_group_message(
                 group_id=group_id,
                 sender_name=body.sender_name,
-                sender_role=body.sender_role,
+                sender_role=effective_role,
                 message=body.message,
             )
         except KeyError as exc:
@@ -1556,10 +1761,11 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Ticket {ticket_id} not found")
         content, media_type = result
         ext = "json" if format.strip().lower() == "json" else "md"
+        safe_tid = _safe_filename_token(ticket_id)
         return Response(
             content=content,
             media_type=media_type,
-            headers={"Content-Disposition": f'attachment; filename="incident_{ticket_id}.{ext}"'},
+            headers={"Content-Disposition": f'attachment; filename="incident_{safe_tid}.{ext}"'},
         )
 
     @app.get("/api/alerts/{alert_id}/packet")
@@ -1583,10 +1789,11 @@ def create_app(
         pcap_bytes = idps_engine.get_alert_pcap(alert_id)
         if not pcap_bytes:
             raise HTTPException(status_code=404, detail=f"No PCAP evidence for alert {alert_id}")
+        safe_aid = _safe_filename_token(alert_id)
         return Response(
             content=pcap_bytes,
             media_type="application/vnd.tcpdump.pcap",
-            headers={"Content-Disposition": f'attachment; filename="alert_{alert_id}.pcap"'},
+            headers={"Content-Disposition": f'attachment; filename="alert_{safe_aid}.pcap"'},
         )
 
     @app.get("/api/tickets/{ticket_id}/pcap")
@@ -1601,20 +1808,21 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Ticket {ticket_id} not found")
         if not pcap_bytes:
             raise HTTPException(status_code=404, detail=f"No PCAP evidence for ticket {ticket_id}")
+        safe_tid = _safe_filename_token(ticket_id)
         return Response(
             content=pcap_bytes,
             media_type="application/vnd.tcpdump.pcap",
-            headers={"Content-Disposition": f'attachment; filename="ticket_{ticket_id}.pcap"'},
+            headers={"Content-Disposition": f'attachment; filename="ticket_{safe_tid}.pcap"'},
         )
 
     @app.websocket("/ws/alerts")
     async def ws_alerts(websocket: WebSocket) -> None:
-        if rbac.enforce and rbac.strict_reads:
-            ws_token = websocket.query_params.get("token")
-            auth_hdr = websocket.headers.get("authorization")
-            if rbac.extract_user(auth_hdr, query_token=ws_token) is None:
-                await websocket.close(code=4401)
-                return
+        ws_token = websocket.query_params.get("token")
+        auth_hdr = websocket.headers.get("authorization")
+        verified_ws_user = rbac.extract_user(auth_hdr, query_token=ws_token)
+        if rbac.enforce and rbac.strict_reads and verified_ws_user is None:
+            await websocket.close(code=4401)
+            return
         await ws_manager.connect(websocket)
         try:
             await websocket.send_json({"event": "status", "data": idps_engine.get_status()})
@@ -1626,10 +1834,17 @@ def create_app(
                 except ValueError:
                     continue
                 if isinstance(payload, dict) and payload.get("action") == "identify":
+                    req_role = str(payload.get("role", "MEMBER")).strip().upper()
+                    if verified_ws_user is not None:
+                        safe_role = verified_ws_user["role"]
+                    elif rbac.enforce and req_role in ("ADMIN", "SYSTEM"):
+                        safe_role = "VIEWER"
+                    else:
+                        safe_role = req_role
                     ws_manager.set_member(
                         websocket,
                         str(payload.get("name", "Observer")),
-                        str(payload.get("role", "MEMBER")),
+                        safe_role,
                     )
                     await ws_manager.broadcast(
                         {"event": "presence", "data": ws_manager.get_presence()}

@@ -69,9 +69,11 @@ class DNSDetector:
         self,
         trusted_dns: dict[str, list[str]] | None = None,
         tx_ttl_seconds: float = 10.0,
+        max_tx_entries: int = 10_000,
     ) -> None:
         self._lock = threading.RLock()
         self.tx_ttl_seconds = float(tx_ttl_seconds)
+        self.max_tx_entries = max(128, int(max_tx_entries))
         self._trusted_dns: dict[str, set[str]] = {}
         self._seen_tx: dict[tuple[int, str], tuple[float, set[str]]] = {}
         self.update_baseline(trusted_dns or {})
@@ -174,6 +176,9 @@ class DNSDetector:
                         )
                     )
 
+            if tx_key not in self._seen_tx and len(self._seen_tx) >= self.max_tx_entries:
+                oldest_key = min(self._seen_tx.items(), key=lambda kv: kv[1][0])[0]
+                self._seen_tx.pop(oldest_key, None)
             self._seen_tx[tx_key] = (ts, set(answer_ips))
 
         return alerts

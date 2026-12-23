@@ -35,6 +35,7 @@ export default function OverviewTab({
   baseline,
   canAdmin,
   onQuickBlockMac,
+  onQuickUnblockMac,
   onTrustHost,
   onOpenTicket,
 }) {
@@ -330,8 +331,15 @@ export default function OverviewTab({
                         <Terminal className="h-3.5 w-3.5" />
                       </span>
                       <div className="min-w-0">
-                        <div className="truncate font-mono text-xs font-semibold text-white">
-                          {node.ip}
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-mono text-xs font-semibold text-white">
+                            {node.ip}
+                          </span>
+                          {isBlocked && (
+                            <span className="shrink-0 rounded-full border border-rose-500/50 bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-rose-300">
+                              {t("topo.blocked_badge")}
+                            </span>
+                          )}
                         </div>
                         <div className="truncate font-mono text-[10px] text-slate-400">
                           {node.mac}
@@ -343,16 +351,30 @@ export default function OverviewTab({
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      disabled={!canAdmin}
-                      title={!canAdmin ? t("rbac.admin_required") : ""}
-                      onClick={() => onQuickBlockMac(node.mac)}
-                      className="btn btn-danger btn-sm"
-                    >
-                      {t("topo.quick_block")}
-                    </button>
-                    {onTrustHost && (
+                    {isBlocked && onQuickUnblockMac ? (
+                      <button
+                        type="button"
+                        disabled={!canAdmin}
+                        title={!canAdmin ? t("rbac.admin_required") : ""}
+                        onClick={() => onQuickUnblockMac(node.mac)}
+                        className="btn btn-success btn-sm"
+                      >
+                        <ShieldCheck className="h-3 w-3" />
+                        {t("defense.unblock")}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!canAdmin || isBlocked}
+                        title={!canAdmin ? t("rbac.admin_required") : ""}
+                        onClick={() => onQuickBlockMac(node.mac)}
+                        className="btn btn-danger btn-sm"
+                      >
+                        <Ban className="h-3 w-3" />
+                        {isBlocked ? t("topo.blocked_badge") : t("topo.quick_block")}
+                      </button>
+                    )}
+                    {onTrustHost && !isBlocked && (
                       <button
                         type="button"
                         disabled={!canAdmin}

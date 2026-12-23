@@ -20,9 +20,11 @@ const PCAP_POLL_INTERVAL_MS = 400;
 
 export default function AlertsTab({
   alerts,
+  blockedMacs = [],
   canAdmin,
   canAnalyze,
   onQuickBlockMac,
+  onQuickUnblockMac,
   onQuickWhitelist,
   onResolveAlert,
   onOpenTicket,
@@ -31,6 +33,10 @@ export default function AlertsTab({
   onToast,
 }) {
   const { t } = useI18n();
+  const blockedSet = useMemo(
+    () => new Set((blockedMacs || []).map((m) => String(m || "").toLowerCase())),
+    [blockedMacs]
+  );
   const [query, setQuery] = useState("");
   const [sevFilter, setSevFilter] = useState("ALL");
   const [paceMs, setPaceMs] = useState("0");
@@ -382,20 +388,39 @@ export default function AlertsTab({
                   </td>
                   <td className="px-3.5 py-3">
                     <div className="flex flex-wrap gap-1.5">
+                      {blockedSet.has(String(alert.source_mac || "").toLowerCase()) && onQuickUnblockMac ? (
+                        <button
+                          type="button"
+                          disabled={!canAdmin}
+                          title={!canAdmin ? t("rbac.admin_required") : ""}
+                          onClick={() => onQuickUnblockMac(alert.source_mac)}
+                          className="btn btn-success btn-sm"
+                        >
+                          <ShieldCheck className="h-3 w-3" />
+                          {t("defense.unblock")}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canAdmin}
+                          title={!canAdmin ? t("rbac.admin_required") : ""}
+                          onClick={() => onQuickBlockMac(alert.source_mac)}
+                          className="btn btn-danger btn-sm"
+                        >
+                          <Ban className="h-3 w-3" />
+                          {t("btn.block")}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        disabled={!canAdmin}
-                        title={!canAdmin ? t("rbac.admin_required") : ""}
-                        onClick={() => onQuickBlockMac(alert.source_mac)}
-                        className="btn btn-danger btn-sm"
-                      >
-                        <Ban className="h-3 w-3" />
-                        {t("btn.block")}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!canAdmin}
-                        title={!canAdmin ? t("rbac.admin_required") : ""}
+                        disabled={!canAdmin || blockedSet.has(String(alert.source_mac || "").toLowerCase())}
+                        title={
+                          !canAdmin
+                            ? t("rbac.admin_required")
+                            : blockedSet.has(String(alert.source_mac || "").toLowerCase())
+                            ? t("toast.cannot_trust_blocked", { mac: alert.source_mac })
+                            : ""
+                        }
                         onClick={() => onQuickWhitelist(alert.affected_ip, alert.source_mac)}
                         className="btn btn-success btn-sm"
                       >

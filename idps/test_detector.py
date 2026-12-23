@@ -45,6 +45,21 @@ class TestFirewallManager(unittest.TestCase):
         self.assertFalse(self.fw.is_blocked(mac))
         self.assertFalse(self.fw.unblock_mac(mac))
 
+        # Upgrading a temporary TTL quarantine to a permanent block clears expiry
+        self.assertEqual(
+            self.fw.block_mac(mac, reason="ML quarantine", ttl_seconds=60, now=100.0),
+            "BLOCKED_BY_IPTABLES",
+        )
+        self.assertIsNotNone(self.fw.get_blocked_macs(now=100.0)[0]["expires_at"])
+        self.assertEqual(
+            self.fw.block_mac(mac, reason="Deterministic ARP spoof", ttl_seconds=None, now=110.0),
+            "ALREADY_BLOCKED",
+        )
+        self.assertIsNone(self.fw.get_blocked_macs(now=110.0)[0]["expires_at"])
+        self.assertEqual(self.fw.prune_expired(now=500.0), [])
+        self.assertTrue(self.fw.is_blocked(mac))
+        self.assertTrue(self.fw.unblock_mac(mac))
+
     def test_self_lockout_protection(self) -> None:
         for trusted in ("02:42:0a:0a:00:30", "02:42:0a:0a:00:10", "02:42:0A:0A:00:30"):
             with self.assertRaises(ProtectedMacError):
@@ -75,6 +90,14 @@ class TestFirewallManager(unittest.TestCase):
         )
         parsed = FirewallManager.parse_iptables_blocked_macs(sample)
         self.assertEqual(parsed, {"02:42:0a:0a:00:20", "02:42:0a:0a:00:21"})
+
+        arp_sample = (
+            "-P INPUT ACCEPT\n"
+            "-A INPUT -j DROP --src-mac 02:42:0a:0a:00:20\n"
+            "-A INPUT --source-mac 02:42:0A:0A:00:21 -j DROP\n"
+        )
+        arp_parsed = FirewallManager.parse_arptables_blocked_macs(arp_sample)
+        self.assertEqual(arp_parsed, {"02:42:0a:0a:00:20", "02:42:0a:0a:00:21"})
 
     def test_quarantine_ttl_auto_unblocks_after_expiry(self) -> None:
         mac = "02:42:0a:0a:00:25"
@@ -197,6 +220,25 @@ class TestARPDetector(unittest.TestCase):
 
         hosts = self.detector.get_discovered_hosts()
         self.assertTrue(any(h["ip"] == "10.10.0.55" and not h["trusted"] for h in hosts))
+
+    def test_spoofed_arp_does_not_poison_trusted_host_discovery(self) -> None:
+        # Legitimate trusted host observed first
+        clean_pkt = Ether(src="02:42:0a:0a:00:10", dst="ff:ff:ff:ff:ff:ff") / ARP(
+            op=2, hwsrc="02:42:0a:0a:00:10", psrc="10.10.0.10"
+        )
+        self.assertEqual(self.detector.process_packet(clean_pkt, now=300.0), [])
+
+        # Attacker spoofs 10.10.0.10 -> must alert and NOT overwrite discovered host MAC
+        spoof_pkt = Ether(src="02:42:0a:0a:00:20", dst="ff:ff:ff:ff:ff:ff") / ARP(
+            op=2, hwsrc="02:42:0a:0a:00:20", psrc="10.10.0.10"
+        )
+        alerts = self.detector.process_packet(spoof_pkt, now=301.0)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["type"], "ARP_IP_MAC_MISMATCH")
+
+        hosts = {h["ip"]: h for h in self.detector.get_discovered_hosts()}
+        self.assertEqual(hosts["10.10.0.10"]["mac"], "02:42:0a:0a:00:10")
+        self.assertTrue(hosts["10.10.0.10"]["trusted"])
 
 
 if __name__ == "__main__":

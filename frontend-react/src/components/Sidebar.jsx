@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BookOpen,
   ClipboardList,
+  Cpu,
   FileText,
   MessageSquare,
   Radio,
@@ -31,6 +32,7 @@ export default function Sidebar({
   const navItems = [
     { id: "overview", label: t("tab.overview"), icon: Activity },
     { id: "alerts", label: t("tab.alerts"), icon: AlertTriangle, count: alertCount, countId: "tab-alert-count" },
+    { id: "algorithms", label: t("tab.algorithms"), icon: Cpu },
     {
       id: "ticket_mgmt",
       label: t("tab.ticket_mgmt"),

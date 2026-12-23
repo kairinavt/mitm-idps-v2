@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import subprocess
 import sys
@@ -26,16 +27,40 @@ def _sniffer_worker(
     interface: str,
     stop_event: threading.Event,
 ) -> None:
-    """Run blocking Scapy sniff(store=False) on a dedicated background thread."""
+    """Decouple Scapy packet capture from detection/firewall I/O via a bounded FIFO queue."""
     from scapy.all import sniff
 
-    def _handle_packet(pkt) -> None:
-        # Return None so Scapy does not print [] to stdout on every clean packet
-        engine.process_packet(pkt)
+    pkt_queue: queue.Queue = queue.Queue(maxsize=4096)
+
+    def _processor_loop() -> None:
+        while not stop_event.is_set() or not pkt_queue.empty():
+            try:
+                pkt = pkt_queue.get(timeout=0.25)
+            except queue.Empty:
+                continue
+            try:
+                engine.process_packet(pkt)
+            except Exception:
+                pass
+            finally:
+                pkt_queue.task_done()
+
+    proc_thread = threading.Thread(
+        target=_processor_loop,
+        daemon=True,
+        name="idps-packet-processor",
+    )
+    proc_thread.start()
+
+    def _enqueue_packet(pkt) -> None:
+        try:
+            pkt_queue.put_nowait(pkt)
+        except queue.Full:
+            pass
 
     sniff(
         iface=interface,
-        prn=_handle_packet,
+        prn=_enqueue_packet,
         store=False,
         stop_filter=lambda _: stop_event.is_set(),
     )

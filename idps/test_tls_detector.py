@@ -140,6 +140,23 @@ class TestTLSDetector(unittest.TestCase):
         self.assertEqual(removed, 1)
         self.assertEqual(self.detector.active_session_count(), 0)
 
+    def test_max_sessions_bounds_memory_under_client_hello_flood(self) -> None:
+        bounded = TLSDetector(
+            trusted_tls_certs={"lab.internal": self.trusted_sha},
+            session_ttl_seconds=60.0,
+            max_sessions=32,
+        )
+        ch = build_tls_client_hello("lab.internal")
+        for idx in range(60):
+            pkt = (
+                Ether(src="02:42:0a:0a:00:20", dst="02:42:0a:0a:00:30")
+                / IP(src="10.10.0.20", dst="10.10.0.30")
+                / TCP(sport=40000 + idx, dport=443, seq=100, flags="PA")
+                / Raw(load=ch)
+            )
+            bounded.process_packet(pkt, now=200.0 + idx * 0.01)
+        self.assertLessEqual(bounded.active_session_count(), 32)
+
 
 if __name__ == "__main__":
     unittest.main()

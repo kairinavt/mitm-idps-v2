@@ -14,6 +14,9 @@ from models import normalize_mac, utc_now_iso
 _IPTABLES_MAC_DROP_RE = re.compile(
     r"-m\s+mac\s+--mac-source\s+([0-9a-fA-F:]{17}).*?-j\s+DROP\b"
 )
+_ARPTABLES_MAC_DROP_RE = re.compile(
+    r"(?:--(?:src|source)-mac\s+([0-9a-fA-F:]{17}).*?-j\s+DROP\b|-j\s+DROP\s+--(?:src|source)-mac\s+([0-9a-fA-F:]{17}))"
+)
 
 
 class ProtectedMacError(ValueError):
@@ -21,9 +24,10 @@ class ProtectedMacError(ValueError):
 
 
 class FirewallManager:
-    """Manages iptables MAC DROP rules with strict validation and self-lockout guard."""
+    """Manages iptables (Layer 3) + arptables (Layer 2) MAC DROP rules with self-lockout guard."""
 
     _CHAINS = ("FORWARD", "INPUT")
+    _ARP_CHAINS = ("INPUT",)
 
     def __init__(
         self,
@@ -82,6 +86,7 @@ class FirewallManager:
                                 ["-I", chain, "1", "-m", "mac", "--mac-source", mac, "-j", "DROP"],
                                 check=False,
                             )
+                    self._block_arptables(mac)
 
     @staticmethod
     def parse_iptables_blocked_macs(rules_output: str) -> set[str]:
@@ -97,8 +102,25 @@ class FirewallManager:
                 continue
         return found
 
+    @staticmethod
+    def parse_arptables_blocked_macs(rules_output: str) -> set[str]:
+        """Extract normalized MAC addresses from `arptables -S` DROP rule lines."""
+        found: set[str] = set()
+        for line in (rules_output or "").splitlines():
+            match = _ARPTABLES_MAC_DROP_RE.search(line)
+            if not match:
+                continue
+            raw_mac = match.group(1) or match.group(2)
+            if not raw_mac:
+                continue
+            try:
+                found.add(normalize_mac(raw_mac))
+            except ValueError:
+                continue
+        return found
+
     def sync_from_iptables(self) -> int:
-        """Reconcile in-memory blocklist with existing iptables FORWARD/INPUT DROP rules."""
+        """Reconcile in-memory blocklist with existing iptables and arptables DROP rules."""
         if self.dry_run:
             return 0
         added = 0
@@ -119,6 +141,21 @@ class FirewallManager:
                         "expires_at": None,
                         "_expiry_mono": None,
                         "reason": "Synced from existing iptables rule",
+                    }
+                    added += 1
+            for chain in self._ARP_CHAINS:
+                res_arp = self._run_arptables(["-S", chain], check=False)
+                if res_arp is None or res_arp.returncode != 0:
+                    continue
+                for mac in self.parse_arptables_blocked_macs(res_arp.stdout):
+                    if mac in self._protected_macs or mac in self._blocked_macs:
+                        continue
+                    self._blocked_macs[mac] = {
+                        "mac": mac,
+                        "blocked_at": utc_now_iso(),
+                        "expires_at": None,
+                        "_expiry_mono": None,
+                        "reason": "Synced from existing arptables rule",
                     }
                     added += 1
         return added
@@ -198,6 +235,60 @@ class FirewallManager:
         )
         return result.returncode == 0
 
+    def _run_arptables(
+        self, args: list[str], check: bool = False
+    ) -> subprocess.CompletedProcess[str] | None:
+        """Execute arptables without a shell; returns None gracefully if unavailable."""
+        try:
+            return subprocess.run(
+                ["arptables", *args],
+                shell=False,
+                check=check,
+                capture_output=True,
+                text=True,
+            )
+        except OSError:
+            return None
+
+    def _arp_rule_indices(self, chain: str, mac: str) -> list[int]:
+        """Return 1-based arptables rule indices matching mac in chain (avoids arptables-nft -C/-D bug)."""
+        res = self._run_arptables(["-S", chain], check=False)
+        if res is None or res.returncode != 0:
+            return []
+        prefix = f"-A {chain} "
+        indices: list[int] = []
+        rule_num = 0
+        for line in (res.stdout or "").splitlines():
+            stripped = line.strip()
+            if not stripped.startswith(prefix):
+                continue
+            rule_num += 1
+            if mac in self.parse_arptables_blocked_macs(stripped):
+                indices.append(rule_num)
+        return indices
+
+    def _arp_rule_exists(self, chain: str, mac: str) -> bool:
+        return bool(self._arp_rule_indices(chain, mac))
+
+    def _block_arptables(self, mac: str) -> bool:
+        """Insert Layer-2 arptables DROP rule on INPUT so spoofed ARP frames are dropped too."""
+        applied = False
+        for chain in self._ARP_CHAINS:
+            if not self._arp_rule_exists(chain, mac):
+                res = self._run_arptables(
+                    ["-I", chain, "1", "--source-mac", mac, "-j", "DROP"],
+                    check=False,
+                )
+                if res is not None and res.returncode == 0:
+                    applied = True
+        return applied
+
+    def _unblock_arptables(self, mac: str) -> None:
+        """Remove exact matching Layer-2 arptables DROP rules by rule index (reverse order)."""
+        for chain in self._ARP_CHAINS:
+            for rule_idx in reversed(self._arp_rule_indices(chain, mac)):
+                self._run_arptables(["-D", chain, str(rule_idx)], check=False)
+
     def block_mac(
         self,
         mac: str,
@@ -227,6 +318,22 @@ class FirewallManager:
                     f"Refusing to block protected MAC address {normalized}"
                 )
             if normalized in self._blocked_macs:
+                existing = self._blocked_macs[normalized]
+                existing_exp = existing.get("_expiry_mono")
+                if existing_exp is not None and (
+                    expiry_mono is None or expiry_mono > existing_exp
+                ):
+                    existing["expires_at"] = expires_at
+                    existing["_expiry_mono"] = expiry_mono
+                    if reason:
+                        existing["reason"] = str(reason)
+                    if self.storage is not None:
+                        self.storage.save_blocked_mac(
+                            normalized,
+                            existing["blocked_at"],
+                            expires_at,
+                            existing["reason"],
+                        )
                 return "ALREADY_BLOCKED"
 
             if not self.dry_run:
@@ -236,6 +343,7 @@ class FirewallManager:
                             ["-I", chain, "1", "-m", "mac", "--mac-source", normalized, "-j", "DROP"],
                             check=True,
                         )
+                self._block_arptables(normalized)
 
             record = {
                 "mac": normalized,
@@ -268,6 +376,7 @@ class FirewallManager:
                             ["-D", chain, "-m", "mac", "--mac-source", normalized, "-j", "DROP"],
                             check=True,
                         )
+                self._unblock_arptables(normalized)
 
             del self._blocked_macs[normalized]
             if self.storage is not None:

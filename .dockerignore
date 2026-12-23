@@ -4,3 +4,4 @@ __pycache__
 .git
 idps/idps.db*
 idps/pcaps
+idps/ml_artifacts

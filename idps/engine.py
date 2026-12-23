@@ -19,6 +19,7 @@ from scapy.layers.dns import DNS
 from scapy.layers.inet import TCP
 from scapy.layers.l2 import ARP, Ether
 
+from anomaly_detector import BehavioralAnomalyDetector
 from detector import ARPDetector
 from dns_detector import DNSDetector
 from firewall import FirewallManager, ProtectedMacError
@@ -47,6 +48,24 @@ MAX_PCAP_PACE_MS = 2000
 MAX_PCAP_UPLOAD_BYTES = max(10, int(os.environ.get("IDPS_MAX_PCAP_UPLOAD_MB", "200"))) * 1024 * 1024
 MAX_PCAP_STREAM_PACKETS = max(5000, int(os.environ.get("IDPS_MAX_PCAP_STREAM_PACKETS", "200000")))
 PCAP_RESULT_ALERT_PREVIEW_LIMIT = 200
+DETERMINISTIC_AUTO_BLOCK_TYPES = frozenset(
+    {
+        "ARP_IP_MAC_MISMATCH",
+        "ARP_HEADER_INCONSISTENCY",
+        "ARP_RATE_ANOMALY",
+        "DNS_SPOOF",
+        "CERT_MISMATCH",
+        "DHCP_ROGUE_SERVER",
+        "ICMP_REDIRECT",
+        "HTTP_DOWNGRADE",
+    }
+)
+BEHAVIORAL_ML_ALERT_TYPES = frozenset(
+    {
+        "ML_ISOLATION_ANOMALY",
+        "ML_RF_CLASSIFICATION",
+    }
+)
 PCAP_MAGIC_PREFIXES = (
     b"\xd4\xc3\xb2\xa1",
     b"\xa1\xb2\xc3\xd4",
@@ -91,6 +110,8 @@ class IDPSEngine:
         status_window_seconds: float = 120.0,
         dedup_window_seconds: float = 3.0,
         correlation_window_seconds: float = 60.0,
+        ml_artifacts_dir: str | Path | None = None,
+        ml_policy: dict[str, Any] | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self.baseline_path = (
@@ -138,6 +159,12 @@ class IDPSEngine:
             trusted_hosts=self._baseline["trusted_hosts"],
             trusted_tls_certs=self._baseline["trusted_tls_certs"],
             trusted_dhcp_servers=self._baseline.get("trusted_dhcp_servers"),
+        )
+        persisted_policy = self.storage.get_config("ml_policy")
+        effective_policy = ml_policy if ml_policy is not None else persisted_policy
+        self.anomaly_detector = BehavioralAnomalyDetector(
+            ml_artifacts_dir=ml_artifacts_dir,
+            ml_policy=effective_policy,
         )
 
         self._listeners: list[Callable[[dict[str, Any]], None]] = []
@@ -264,6 +291,8 @@ class IDPSEngine:
             return "L7_TLS"
         if alert_type == "HTTP_DOWNGRADE":
             return "L7_HTTP"
+        if alert_type in ("ML_ISOLATION_ANOMALY", "ML_RF_CLASSIFICATION"):
+            return "ML_ANOMALY"
         return None
 
     def _record_packet_metric(self, packet: Any, now: float) -> None:
@@ -312,6 +341,7 @@ class IDPSEngine:
         detected.extend(self.dns_detector.process_packet(packet, now=ts))
         detected.extend(self.tls_detector.process_packet(packet, now=ts))
         detected.extend(self.lan_detector.process_packet(packet, now=ts))
+        detected.extend(self.anomaly_detector.process_packet(packet, now=ts))
 
         handled: list[dict[str, Any]] = []
         for alert in detected:
@@ -325,6 +355,13 @@ class IDPSEngine:
                 if last_ts is not None and (ts - last_ts) < self.dedup_window_seconds:
                     self._suppressed_duplicates += 1
                     continue
+                if len(self._last_emitted) >= 2048:
+                    dedup_cutoff = ts - self.dedup_window_seconds
+                    stale_keys = [k for k, v in self._last_emitted.items() if v < dedup_cutoff]
+                    for k in stale_keys:
+                        self._last_emitted.pop(k, None)
+                    if len(self._last_emitted) >= 2048:
+                        self._last_emitted.clear()
                 self._last_emitted[dedup_key] = ts
             handled.append(self.handle_alert(alert, now=ts, packet=packet))
         return handled
@@ -361,9 +398,37 @@ class IDPSEngine:
             stages = sorted({st for _, st in dq})
             if len(stages) >= 2:
                 threats.append({"mac": mac, "stages": stages})
-        for mac in stale_macs:
-            del self._mac_stages[mac]
+        for stale_mac in stale_macs:
+            del self._mac_stages[stale_mac]
         return threats
+
+    def _decide_ips_action(
+        self,
+        alert: dict[str, Any],
+        *,
+        is_correlated: bool,
+    ) -> tuple[bool, int | None, str]:
+        """Hybrid IPS policy: deterministic rules block permanently; ML enforces 3-tier confidence policy."""
+        alert_type = str(alert.get("type", "")).strip().upper()
+        if alert_type in DETERMINISTIC_AUTO_BLOCK_TYPES:
+            return True, None, "deterministic_rule"
+        if alert_type in BEHAVIORAL_ML_ALERT_TYPES:
+            policy = self.anomaly_detector.get_policy()
+            if not policy.get("auto_prevent", True):
+                return False, None, "ml_auto_prevent_disabled"
+            conf = float(alert.get("risk_score", 0) or 0) / 100.0
+            if alert_type == "ML_RF_CLASSIFICATION":
+                if conf >= float(policy["block_confidence"]):
+                    return True, None, "ml_rf_permanent_block"
+                if conf >= float(policy["quarantine_confidence"]):
+                    return True, int(policy["quarantine_ttl_seconds"]), "ml_rf_quarantine_ttl"
+                return False, None, "ml_rf_alert_only"
+            if conf >= 0.65:
+                return True, int(policy["quarantine_ttl_seconds"]), "ml_iforest_quarantine_ttl"
+            return False, None, "ml_iforest_alert_only"
+        if is_correlated:
+            return True, None, "multistage_correlated"
+        return False, None, "alert_only"
 
     def handle_alert(
         self,
@@ -377,16 +442,44 @@ class IDPSEngine:
 
         with self._lock:
             self._update_mac_correlation(enriched, ts)
+            is_correlated = "CORRELATED MULTI-STAGE MitM" in str(enriched.get("detail", ""))
+            ev_mac = str(enriched.get("source_mac", "")).strip().lower()
+            if ev_mac and ev_mac != "00:00:00:00:00:00":
+                self.anomaly_detector.record_threat_event(
+                    ev_mac,
+                    float(enriched.get("risk_score", 50)),
+                    str(enriched.get("type", "")),
+                    now=ts,
+                    event_id=str(enriched.get("id", "")),
+                )
 
             mode = self._mode
+            ttl_sec: int | None = None
             if mode == "IPS":
                 mac = enriched.get("source_mac", "")
-                if mac and mac != "00:00:00:00:00:00":
+                should_block, ttl_sec, _ = self._decide_ips_action(
+                    enriched, is_correlated=is_correlated
+                )
+                if should_block and mac and mac != "00:00:00:00:00:00":
                     try:
                         enriched["action_taken"] = self.firewall.block_mac(
                             mac,
                             reason=f"{enriched.get('type')}: {enriched.get('detail', '')}",
+                            ttl_seconds=ttl_sec,
                         )
+                        if enriched["action_taken"] == "BLOCKED_BY_IPTABLES":
+                            audit_detail = (
+                                f"Auto-quarantined for {ttl_sec}s on {enriched.get('type')}: {enriched.get('detail', '')}"
+                                if ttl_sec is not None
+                                else f"Auto-blocked permanently on {enriched.get('type')}: {enriched.get('detail', '')}"
+                            )
+                            self.storage.record_audit(
+                                "IDPS Engine",
+                                "SYSTEM",
+                                "AUTO_BLOCK",
+                                mac,
+                                audit_detail,
+                            )
                     except (ProtectedMacError, ValueError):
                         # Self-lockout protection or unidentifiable MAC -> never block
                         enriched["action_taken"] = "ALERT_ONLY"
@@ -431,11 +524,16 @@ class IDPSEngine:
                     ticket = self.storage.get_ticket(ticket["id"]) or ticket
                     ticket_events.append(("ticket_message", sys_msg))
                 elif enriched["action_taken"] == "BLOCKED_BY_IPTABLES":
+                    auto_msg = (
+                        f"IPS temporarily quarantined attacker MAC for {ttl_sec}s via iptables (high-confidence ML)."
+                        if ttl_sec is not None
+                        else "IPS automatically isolated attacker MAC via iptables."
+                    )
                     sys_msg = self.storage.add_ticket_message(
                         ticket["id"],
                         sender_name="IDPS Engine",
                         sender_role="SYSTEM",
-                        message="IPS automatically isolated attacker MAC via iptables.",
+                        message=auto_msg,
                     )
                     ticket = self.storage.get_ticket(ticket["id"]) or ticket
                     ticket_events.append(("ticket_message", sys_msg))
@@ -548,7 +646,156 @@ class IDPSEngine:
                 "total_packets": self._total_packets,
                 "packets_per_sec": pps,
                 "active_tls_sessions": self.tls_detector.active_session_count(),
+                "ml_summary": self.anomaly_detector.get_summary(now=ts),
+                "prevention_policy": self.anomaly_detector.get_policy(),
             }
+
+    def get_analytics(self, now: float | None = None) -> dict[str, Any]:
+        """Return full ML model metrics, dataset stats, policy, and per-MAC risk profiles."""
+        ts = float(now if now is not None else time.monotonic())
+        return self.anomaly_detector.get_analytics(now=ts)
+
+    def get_ml_policy(self) -> dict[str, Any]:
+        """Return the active ML detection & 3-tier prevention policy."""
+        return self.anomaly_detector.get_policy()
+
+    def update_ml_policy(
+        self,
+        payload: dict[str, Any],
+        actor: str = "admin",
+        role: str = "ADMIN",
+    ) -> dict[str, Any]:
+        """Validate, apply, and persist ML prevention thresholds."""
+        updated = self.anomaly_detector.update_policy(payload)
+        self.storage.set_config("ml_policy", updated)
+        self.storage.record_audit(
+            actor,
+            role,
+            "ML_POLICY_UPDATE",
+            "ml_policy",
+            (
+                f"enabled={updated['enabled']}, auto_prevent={updated['auto_prevent']}, "
+                f"alert>={updated['alert_confidence']}, quarantine>={updated['quarantine_confidence']}, "
+                f"block>={updated['block_confidence']}, ttl={updated['quarantine_ttl_seconds']}s"
+            ),
+        )
+        return updated
+
+    def retrain_ml_model(
+        self,
+        *,
+        n_estimators: int = 100,
+        max_depth: int | None = 10,
+        min_samples_leaf: int = 1,
+        max_features: str | float = "sqrt",
+        iforest_contamination: float = 0.08,
+        samples_per_class: int = 350,
+        include_synthetic: bool = True,
+        reset_custom_data: bool = False,
+        tune_hyperparameters: bool = False,
+        actor: str = "admin",
+        role: str = "ADMIN",
+    ) -> dict[str, Any]:
+        """Retrain the Hybrid Random Forest + Isolation Forest models and log an audit record."""
+        model_info = self.anomaly_detector.retrain(
+            n_estimators=n_estimators,
+            max_depth=max_depth,
+            min_samples_leaf=min_samples_leaf,
+            max_features=max_features,
+            iforest_contamination=iforest_contamination,
+            samples_per_class=samples_per_class,
+            include_synthetic=include_synthetic,
+            reset_custom_data=reset_custom_data,
+            tune_hyperparameters=tune_hyperparameters,
+        )
+        metrics = model_info.get("metrics") or {}
+        action_name = "ML_AUTOTUNE" if tune_hyperparameters else "ML_RETRAIN"
+        self.storage.record_audit(
+            actor,
+            role,
+            action_name,
+            "hybrid_rf_iforest",
+            (
+                f"Retrained Hybrid ML (tuned={tune_hyperparameters}, "
+                f"trees={model_info.get('n_estimators')}, depth={model_info.get('max_depth')}, "
+                f"leaf={model_info.get('min_samples_leaf')}, macro_f1={metrics.get('macro_f1', 0.0):.4f}, "
+                f"cv_f1={metrics.get('cv_f1_mean', 0.0):.4f}, "
+                f"custom={model_info.get('custom_samples', 0)}, "
+                f"train={model_info.get('train_samples', 0)})"
+            ),
+        )
+        return self.get_analytics()
+
+    def add_ml_pcap_dataset(
+        self,
+        label: str,
+        pcap_bytes: bytes,
+        filename: str = "labeled.pcap",
+        *,
+        retrain: bool = True,
+        actor: str = "admin",
+        role: str = "ADMIN",
+    ) -> dict[str, Any]:
+        """Extract labeled 10D flow windows from uploaded PCAP bytes and optionally retrain."""
+        res = self.anomaly_detector.ml_classifier.add_pcap_samples(
+            label=label,
+            pcap_bytes=pcap_bytes,
+            filename=filename,
+            retrain_after=retrain,
+        )
+        self.storage.record_audit(
+            actor,
+            role,
+            "ML_DATASET_ADD",
+            Path(str(filename)).name or "labeled.pcap",
+            f"Added {res['added_samples']} labeled PCAP windows ({res['label']}), retrain={bool(retrain)}",
+        )
+        res["analytics"] = self.get_analytics()
+        return res
+
+    def add_ml_csv_dataset(
+        self,
+        csv_text: str,
+        filename: str = "dataset.csv",
+        *,
+        retrain: bool = True,
+        actor: str = "admin",
+        role: str = "ADMIN",
+    ) -> dict[str, Any]:
+        """Import labeled CSV flow vectors into the persistent training set and optionally retrain."""
+        res = self.anomaly_detector.ml_classifier.add_csv_samples(
+            csv_text=csv_text,
+            filename=filename,
+            retrain_after=retrain,
+        )
+        self.storage.record_audit(
+            actor,
+            role,
+            "ML_DATASET_ADD",
+            Path(str(filename)).name or "dataset.csv",
+            f"Added {res['added_samples']} CSV rows, retrain={bool(retrain)}",
+        )
+        res["analytics"] = self.get_analytics()
+        return res
+
+    def clear_ml_dataset(
+        self,
+        *,
+        retrain: bool = True,
+        actor: str = "admin",
+        role: str = "ADMIN",
+    ) -> dict[str, Any]:
+        """Clear stored custom PCAP/CSV training samples and optionally retrain on bootstrap."""
+        res = self.anomaly_detector.ml_classifier.clear_custom_dataset(retrain_after=retrain)
+        self.storage.record_audit(
+            actor,
+            role,
+            "ML_DATASET_CLEAR",
+            "custom_samples",
+            f"Cleared {res['removed_samples']} custom samples, retrain={bool(retrain)}",
+        )
+        res["analytics"] = self.get_analytics()
+        return res
 
     def set_mode(self, mode: str, actor: str = "operator", role: str = "ADMIN") -> str:
         """Switch IDPS enforcement mode between 'IDS' and 'IPS'."""
@@ -584,6 +831,11 @@ class IDPSEngine:
         """Validate, apply, reload into detectors/firewall, and optionally persist baseline."""
         validated = self._validate_and_normalize_baseline(new_baseline)
         with self._lock:
+            for mac in validated["trusted_hosts"].values():
+                if self.firewall.is_blocked(mac):
+                    raise ValueError(
+                        f"Cannot mark currently blocked MAC {mac} as trusted; unblock it first"
+                    )
             self._baseline = validated
             self._mode = validated["mode"]
             self.firewall.update_protected_macs(validated["trusted_hosts"].values())
@@ -918,8 +1170,6 @@ class IDPSEngine:
         role = str(sender_role or "MEMBER").strip().upper()
         if role not in VALID_CHAT_ROLES:
             raise ValueError(f"Unsupported sender_role {sender_role!r}")
-        if role not in VALID_CHAT_ROLES:
-            raise ValueError(f"Unsupported sender_role {sender_role!r}")
 
         saved = self.storage.add_ticket_message(
             ticket_id=ticket["id"],
@@ -957,6 +1207,18 @@ class IDPSEngine:
         matches = difflib.get_close_matches(cmd, ["/block", "/unblock", "/unlock", "/status", "/close", "/help"], n=1, cutoff=0.6)
         return bool(matches and matches[0] in fw_cmds)
 
+    @classmethod
+    def is_status_slash_command(cls, raw_command: str) -> bool:
+        """Return True if raw_command targets or fuzzy-matches a ticket status mutation command."""
+        if not str(raw_command or "").strip().startswith("/"):
+            return False
+        cmd, _ = cls.resolve_slash_command(raw_command)
+        status_cmds = {"/status", "/close"}
+        if cmd in status_cmds:
+            return True
+        matches = difflib.get_close_matches(cmd, ["/block", "/unblock", "/unlock", "/status", "/close", "/help"], n=1, cutoff=0.6)
+        return bool(matches and matches[0] in status_cmds)
+
     def _handle_chat_command(
         self,
         ticket: dict[str, Any],
@@ -973,6 +1235,7 @@ class IDPSEngine:
                 action = self.firewall.block_mac(mac, reason=reason)
                 if action == "BLOCKED_BY_IPTABLES":
                     self.storage.update_ticket_status(ticket["id"], "CONTAINED")
+                    self.storage.record_audit(actor_name, "ADMIN", "BLOCK_MAC", mac, reason)
                     reply_text = f"{actor_name} ran /block: isolated {mac} via iptables (status -> CONTAINED)."
                 else:
                     reply_text = f"{actor_name} ran /block: {mac} is already blocked."
@@ -982,6 +1245,14 @@ class IDPSEngine:
                 reply_text = f"{actor_name} ran /block: invalid MAC ({exc})."
         elif cmd in ("/unblock", "/unlock"):
             removed = self.firewall.unblock_mac(mac)
+            if removed:
+                self.storage.record_audit(
+                    actor_name,
+                    "ADMIN",
+                    "UNBLOCK_MAC",
+                    mac,
+                    f"Chat command {cmd} on {ticket['id']}",
+                )
             reply_text = (
                 f"{actor_name} ran {cmd}: removed iptables DROP rule for {mac}."
                 if removed

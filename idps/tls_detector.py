@@ -151,10 +151,12 @@ class TLSDetector:
         trusted_tls_certs: dict[str, str] | None = None,
         session_ttl_seconds: float = 15.0,
         max_buffer_bytes: int = 65536,
+        max_sessions: int = 2048,
     ) -> None:
         self._lock = threading.RLock()
         self.session_ttl_seconds = float(session_ttl_seconds)
         self.max_buffer_bytes = int(max_buffer_bytes)
+        self.max_sessions = max(32, int(max_sessions))
         self._trusted_certs: dict[str, str] = {}
         self._sessions: dict[tuple[str, int, str, int], dict[str, Any]] = {}
         self.update_baseline(trusted_tls_certs or {})
@@ -214,6 +216,9 @@ class TLSDetector:
                 sni = extract_sni(payload)
                 if sni is not None:
                     server_flow_key = (dst_ip, dst_port, src_ip, src_port)
+                    if server_flow_key not in self._sessions and len(self._sessions) >= self.max_sessions:
+                        oldest_key = min(self._sessions.items(), key=lambda kv: kv[1]["last_seen"])[0]
+                        self._sessions.pop(oldest_key, None)
                     self._sessions[server_flow_key] = {
                         "sni": sni,
                         "client_ip": src_ip,
